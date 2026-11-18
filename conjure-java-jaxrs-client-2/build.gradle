@@ -1,0 +1,43 @@
+apply plugin: 'com.palantir.external-publish-jar'
+apply plugin: 'com.palantir.revapi'
+apply plugin: 'com.palantir.metric-schema'
+
+dependencies {
+    api project(":extras:refresh-utils")
+    api project(":client-config")
+    api project(":conjure-java-legacy-clients")
+    api "com.google.code.findbugs:jsr305"
+    api "com.palantir.dialogue:dialogue-target"
+
+    implementation project(":conjure-java-annotations")
+    implementation 'com.fasterxml.jackson.core:jackson-annotations'
+    implementation 'com.fasterxml.jackson.core:jackson-core'
+    implementation 'com.fasterxml.jackson.core:jackson-databind'
+    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-cbor'
+    implementation 'com.palantir.conjure.java.api:errors'
+    implementation 'com.palantir.conjure.java.api:service-config'
+    implementation "com.palantir.dialogue:dialogue-apache-hc5-client"
+    implementation "com.palantir.dialogue:dialogue-core"
+    implementation "com.palantir.dialogue:dialogue-serde"
+    implementation 'com.palantir.safe-logging:logger'
+    implementation 'com.palantir.safe-logging:safe-logging'
+    implementation 'com.palantir.tritium:tritium-registry'
+    implementation 'io.dropwizard.metrics:metrics-core'
+
+    annotationProcessor "org.immutables:value"
+    compileOnly 'org.immutables:value::annotations'
+
+    implementation project(":conjure-java-jackson-serialization")
+    implementation "com.google.guava:guava"
+    implementation "com.github.ben-manes.caffeine:caffeine"
+    testImplementation project(":conjure-java-jersey-jakarta-server")
+    testImplementation project(':keystores')
+    testImplementation project(':undertow-jakarta-testing')
+    testImplementation "com.squareup.okhttp3:mockwebserver"
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testImplementation 'org.junit.jupiter:junit-jupiter-api'
+    testImplementation 'org.junit.jupiter:junit-jupiter-params'
+    testImplementation "org.mockito:mockito-core"
+    testImplementation "org.mockito:mockito-junit-jupiter"
+    testImplementation "com.palantir.safe-logging:preconditions-assertj"
+}
