@@ -26,7 +26,7 @@ interface Contract {
     /**
      * Called to parse the methods in the class that are linked to HTTP requests.
      *
-     * @param targetType {@link Target#type() type} of the Feign interface.
+     * @param targetType service interface to inspect.
      */
     List<MethodMetadata> parseAndValidateMetadata(Class<?> targetType);
 }

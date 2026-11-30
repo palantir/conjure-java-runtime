@@ -39,6 +39,7 @@ import com.palantir.dialogue.UrlBuilder;
 import com.palantir.logsafe.Preconditions;
 import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.UnsafeArg;
+import com.palantir.logsafe.exceptions.SafeIllegalArgumentException;
 import com.palantir.logsafe.exceptions.SafeIllegalStateException;
 import com.palantir.logsafe.exceptions.SafeUncheckedIoException;
 import java.io.ByteArrayInputStream;
@@ -57,14 +58,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.concurrent.ConcurrentHashMap;
-import org.immutables.value.Value;
 
-/**
- * {@link DialogueFeignClient} is an adapter from {@link Client} to {@link Channel Dialogue Channel}
- * taking advantage of the superior observability and stability provided by Dialogue.
- */
-final class DialogueFeignClient implements Client {
+/** Executes a bound JAX-RS endpoint on a Dialogue channel. */
+final class DialogueJaxRsClient {
 
     private static final String REQUEST_URL_PATH_PARAM = "request-url";
     private static final Splitter PATH_SPLITTER = Splitter.on('/');
@@ -73,15 +69,11 @@ final class DialogueFeignClient implements Client {
 
     private final ConjureRuntime runtime;
     private final Channel channel;
-    private final String baseUrl;
     private final String serviceName;
     private final String version;
 
-    private final ConcurrentHashMap<FeignEndpointKey, EndpointChannel> endpointChannels = new ConcurrentHashMap<>();
-
-    DialogueFeignClient(Class<?> jaxrsInterface, Channel channel, ConjureRuntime runtime, String baseUrl) {
+    DialogueJaxRsClient(Class<?> jaxrsInterface, Channel channel, ConjureRuntime runtime) {
         this.channel = Preconditions.checkNotNull(channel, "Channel is required");
-        this.baseUrl = Preconditions.checkNotNull(baseUrl, "Base URL is required");
         this.runtime = Preconditions.checkNotNull(runtime, "ConjureRuntime is required");
         this.serviceName = Preconditions.checkNotNull(jaxrsInterface, "Service is required")
                 .getSimpleName();
@@ -89,8 +81,25 @@ final class DialogueFeignClient implements Client {
                 .orElse("0.0.0");
     }
 
-    @Override
-    public com.palantir.conjure.java.client.jaxrs.Response execute(Request request) throws IOException {
+    EndpointChannel bind(MethodMetadata metadata) {
+        String method = metadata.template().method();
+        HttpMethod httpMethod;
+        try {
+            httpMethod = HttpMethod.valueOf(method.toUpperCase(Locale.ENGLISH));
+        } catch (IllegalArgumentException e) {
+            throw new SafeIllegalArgumentException(
+                    "Unsupported HTTP method",
+                    e,
+                    SafeArg.of("class", metadata.method().getDeclaringClass().getSimpleName()),
+                    SafeArg.of("method", metadata.method().getName()),
+                    SafeArg.of("httpMethod", method));
+        }
+        Endpoint endpoint = new JaxRsEndpoint(httpMethod, metadata.method().getName());
+        return request -> channel.execute(endpoint, request);
+    }
+
+    public com.palantir.conjure.java.client.jaxrs.Response execute(EndpointChannel endpointChannel, Request request)
+            throws IOException {
         com.palantir.dialogue.Request.Builder builder = com.palantir.dialogue.Request.builder();
 
         builder.putPathParams(REQUEST_URL_PATH_PARAM, request.url());
@@ -103,13 +112,10 @@ final class DialogueFeignClient implements Client {
             }
         });
 
-        EndpointChannel endpointChannel =
-                endpointChannels.computeIfAbsent(FeignEndpointKey.of(request), this::toEndpointChannel);
-
         try {
-            return runtime.clients().callBlocking(endpointChannel, builder.build(), FeignResponseDeserializer.INSTANCE);
+            return runtime.clients().callBlocking(endpointChannel, builder.build(), ResponseDeserializer.INSTANCE);
         } catch (UncheckedExecutionException e) {
-            // Rethrow IOException to match standard feign behavior
+            // Preserve the transport's checked IOException for callers.
             Throwable cause = e.getCause();
             if (cause instanceof IOException iOException) {
                 throw iOException;
@@ -118,23 +124,12 @@ final class DialogueFeignClient implements Client {
         }
     }
 
-    private EndpointChannel toEndpointChannel(FeignEndpointKey key) {
-        Endpoint endpoint = new FeignEndpoint(key.httpMethod(), key.endpointName());
-        return dialogueRequest -> channel.execute(endpoint, dialogueRequest);
-    }
-
     private static boolean includeRequestHeader(String headerName) {
         // Content-type and content-length headers are handled by requestBody
         if (HttpHeaders.CONTENT_TYPE.equalsIgnoreCase(headerName)) {
             return false;
         }
         if (HttpHeaders.CONTENT_LENGTH.equalsIgnoreCase(headerName)) {
-            return false;
-        }
-        if (MethodHeaderEnrichmentContract.METHOD_HEADER.equalsIgnoreCase(headerName)) {
-            return false;
-        }
-        if (EndpointNameHeaderEnrichmentContract.ENDPOINT_NAME_HEADER.equalsIgnoreCase(headerName)) {
             return false;
         }
         return true;
@@ -155,8 +150,7 @@ final class DialogueFeignClient implements Client {
         }
         return Optional.of(new ByteArrayRequestBody(
                 requestBodyContent,
-                // A Content-Type header was not present on feign request
-                // with a body, use the default application/json.
+                // A body without an explicit Content-Type defaults to application/json.
                 maybeContentType.orElse("application/json")));
     }
 
@@ -267,7 +261,7 @@ final class DialogueFeignClient implements Client {
         }
     }
 
-    enum FeignResponseDeserializer implements Deserializer<com.palantir.conjure.java.client.jaxrs.Response> {
+    enum ResponseDeserializer implements Deserializer<com.palantir.conjure.java.client.jaxrs.Response> {
         INSTANCE;
 
         @Override
@@ -280,18 +274,18 @@ final class DialogueFeignClient implements Client {
 
         @Override
         public Optional<String> accepts() {
-            // The Accept header is already set by Feign based on method annotations and needn't be overridden.
+            // The Accept header is already set from the method annotations.
             return Optional.empty();
         }
     }
 
-    /** Converts back from a feign response into a dialogue response for exception mapping. */
-    private static final class FeignDialogueResponse implements Response {
+    /** Adapts a response for Dialogue exception mapping. */
+    private static final class DialogueResponseAdapter implements Response {
 
         private final com.palantir.conjure.java.client.jaxrs.Response delegate;
         private final ResponseAttachments attachments;
 
-        FeignDialogueResponse(com.palantir.conjure.java.client.jaxrs.Response delegate) {
+        DialogueResponseAdapter(com.palantir.conjure.java.client.jaxrs.Response delegate) {
             this.delegate = delegate;
             this.attachments = ResponseAttachments.create();
         }
@@ -341,7 +335,7 @@ final class DialogueFeignClient implements Client {
 
         @Override
         public String toString() {
-            return "FeignDialogueResponse{delegate=" + delegate + '}';
+            return "DialogueResponseAdapter{delegate=" + delegate + '}';
         }
     }
 
@@ -358,7 +352,7 @@ final class DialogueFeignClient implements Client {
         public Exception decode(com.palantir.conjure.java.client.jaxrs.Response response) {
             try {
                 // The dialogue empty body deserializer properly handles exception mapping
-                runtime.bodySerDe().emptyBodyDeserializer().deserialize(new FeignDialogueResponse(response));
+                runtime.bodySerDe().emptyBodyDeserializer().deserialize(new DialogueResponseAdapter(response));
             } catch (Exception e) {
                 return e;
             }
@@ -366,12 +360,12 @@ final class DialogueFeignClient implements Client {
         }
     }
 
-    private final class FeignEndpoint implements Endpoint {
+    private final class JaxRsEndpoint implements Endpoint {
 
         private final HttpMethod httpMethod;
         private final String endpointName;
 
-        FeignEndpoint(HttpMethod httpMethod, String endpointName) {
+        JaxRsEndpoint(HttpMethod httpMethod, String endpointName) {
             this.httpMethod = httpMethod;
             this.endpointName = endpointName;
         }
@@ -387,17 +381,10 @@ final class DialogueFeignClient implements Client {
 
             String target = requestUrls.get(0);
             Preconditions.checkState(
-                    target.startsWith(baseUrl),
-                    "Request URL must start with base url",
-                    UnsafeArg.of("requestUrl", target),
-                    UnsafeArg.of("baseUrl", baseUrl));
-
-            int trailingOffset = 0;
-            // If the trailing section starts with a slash, ignore it to prevent duplicate leading slashes.
-            if (target.length() > baseUrl.length() && target.charAt(baseUrl.length()) == '/') {
-                trailingOffset = 1;
-            }
-            String trailing = target.substring(baseUrl.length() + trailingOffset);
+                    !target.startsWith("http"),
+                    "Absolute request URLs are unsupported",
+                    UnsafeArg.of("requestUrl", target));
+            String trailing = target.startsWith("/") ? target.substring(1) : target;
             int queryParamsStart = trailing.indexOf('?');
             String queryPortion = queryParamsStart == -1 ? trailing : trailing.substring(0, queryParamsStart);
             if (!queryPortion.isEmpty()) {
@@ -438,28 +425,6 @@ final class DialogueFeignClient implements Client {
         @Override
         public String version() {
             return version;
-        }
-    }
-
-    @Value.Immutable(builder = false, prehash = true)
-    interface FeignEndpointKey {
-
-        @Value.Parameter
-        HttpMethod httpMethod();
-
-        @Value.Parameter
-        String method();
-
-        @Value.Parameter
-        String endpointName();
-
-        private static FeignEndpointKey of(Request request) {
-            return ImmutableFeignEndpointKey.of(
-                    HttpMethod.valueOf(request.method().toUpperCase(Locale.ENGLISH)),
-                    getFirstHeader(request, MethodHeaderEnrichmentContract.METHOD_HEADER)
-                            .orElse(""),
-                    getFirstHeader(request, EndpointNameHeaderEnrichmentContract.ENDPOINT_NAME_HEADER)
-                            .orElse("com/palantir/conjure/java/client/jaxrs"));
         }
     }
 }

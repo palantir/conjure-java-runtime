@@ -22,12 +22,12 @@ import com.fasterxml.jackson.dataformat.cbor.databind.CBORMapper;
 import com.palantir.conjure.java.client.config.ClientConfiguration;
 import com.palantir.conjure.java.serialization.ObjectMappers;
 
-final class FeignJaxRsClientBuilder extends AbstractFeignJaxRsClientBuilder {
+final class DefaultJaxRsClientBuilder extends AbstractJaxRsClientBuilder {
 
     static final JsonMapper JSON_MAPPER = ObjectMappers.newClientJsonMapper();
     static final CBORMapper CBOR_MAPPER = ObjectMappers.newClientCborMapper();
 
-    FeignJaxRsClientBuilder(ClientConfiguration config) {
+    DefaultJaxRsClientBuilder(ClientConfiguration config) {
         super(config);
     }
 

@@ -549,12 +549,4 @@ final class RequestTemplate {
         queryBuilder.deleteCharAt(0);
         return queryBuilder.insert(0, '?').toString();
     }
-
-    interface Factory {
-
-        /**
-         * create a request template using args passed to a method invocation.
-         */
-        RequestTemplate create(Object[] argv);
-    }
 }

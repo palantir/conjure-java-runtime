@@ -37,7 +37,7 @@ public final class JaxRsClient {
      */
     public static <T> T create(
             Class<T> serviceClass, UserAgent userAgent, HostEventsSink hostEventsSink, ClientConfiguration config) {
-        return new FeignJaxRsClientBuilder(config)
+        return new DefaultJaxRsClientBuilder(config)
                 .hostEventsSink(hostEventsSink)
                 .build(serviceClass, userAgent);
     }
@@ -71,12 +71,12 @@ public final class JaxRsClient {
         Preconditions.checkNotNull(channel, "Channel is required");
         Preconditions.checkNotNull(serviceClass, "JAX-RS interface is required");
         Preconditions.checkNotNull(runtime, "ConjureRuntime is required");
-        return FeignJaxRsClientBuilder.create(
+        return DefaultJaxRsClientBuilder.create(
                 "JaxRsClient-" + serviceClass.getSimpleName(),
                 serviceClass,
                 channel,
                 runtime,
-                FeignJaxRsClientBuilder.JSON_MAPPER,
-                FeignJaxRsClientBuilder.CBOR_MAPPER);
+                DefaultJaxRsClientBuilder.JSON_MAPPER,
+                DefaultJaxRsClientBuilder.CBOR_MAPPER);
     }
 }
