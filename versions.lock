@@ -46,7 +46,7 @@ com.netflix.feign:feign-core:8.18.0 (2 constraints: 1213df52)
 
 com.netflix.feign:feign-jackson:8.18.0 (1 constraints: 43056b3b)
 
-com.palantir.conjure.java:conjure-lib:8.100.0 (3 constraints: e725b4a8)
+com.palantir.conjure.java:conjure-lib:8.101.0 (3 constraints: e82516a9)
 
 com.palantir.conjure.java.api:errors:2.83.0 (5 constraints: f5446eb1)
 
@@ -70,7 +70,7 @@ com.palantir.dialogue:dialogue-target:6.58.0 (5 constraints: 2a4d256a)
 
 com.palantir.refreshable:refreshable:2.20.0 (2 constraints: 9b14acab)
 
-com.palantir.ri:resource-identifier:2.27.0 (3 constraints: 403034b2)
+com.palantir.ri:resource-identifier:2.27.0 (3 constraints: 413094b2)
 
 com.palantir.safe-logging:logger:3.22.0 (14 constraints: 52d75be8)
 
@@ -78,13 +78,13 @@ com.palantir.safe-logging:logger-slf4j:3.22.0 (1 constraints: 320e9150)
 
 com.palantir.safe-logging:logger-spi:3.22.0 (2 constraints: 731e78b0)
 
-com.palantir.safe-logging:preconditions:3.22.0 (21 constraints: 564d894f)
+com.palantir.safe-logging:preconditions:3.22.0 (21 constraints: 574d0f53)
 
-com.palantir.safe-logging:safe-logging:3.22.0 (19 constraints: e82d5c0c)
+com.palantir.safe-logging:safe-logging:3.22.0 (19 constraints: e92d880f)
 
 com.palantir.safethreadlocalrandom:safe-thread-local-random:0.16.0 (1 constraints: 690f1b86)
 
-com.palantir.tokens:auth-tokens:4.14.0 (5 constraints: 3748cc4a)
+com.palantir.tokens:auth-tokens:4.14.0 (5 constraints: 3848624b)
 
 com.palantir.tracing:tracing:6.43.0 (8 constraints: ce7d5b92)
 
