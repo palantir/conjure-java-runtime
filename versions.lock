@@ -56,21 +56,21 @@ com.palantir.conjure.java.api:ssl-config:2.83.0 (2 constraints: 05184287)
 
 com.palantir.deadlines:deadlines:0.31.0 (1 constraints: 660f1486)
 
-com.palantir.dialogue:dialogue-apache-hc5-client:6.58.0 (1 constraints: 45056f3b)
+com.palantir.dialogue:dialogue-apache-hc5-client:6.59.0 (1 constraints: 4605723b)
 
-com.palantir.dialogue:dialogue-blocking-channels:6.58.0 (2 constraints: e523abb4)
+com.palantir.dialogue:dialogue-blocking-channels:6.59.0 (2 constraints: e723dfb4)
 
-com.palantir.dialogue:dialogue-core:6.58.0 (2 constraints: 4b19a2ef)
+com.palantir.dialogue:dialogue-core:6.59.0 (2 constraints: 4d19e2ef)
 
-com.palantir.dialogue:dialogue-futures:6.58.0 (3 constraints: e03381c1)
+com.palantir.dialogue:dialogue-futures:6.59.0 (3 constraints: e33313c2)
 
-com.palantir.dialogue:dialogue-serde:6.58.0 (1 constraints: 45056f3b)
+com.palantir.dialogue:dialogue-serde:6.59.0 (1 constraints: 4605723b)
 
-com.palantir.dialogue:dialogue-target:6.58.0 (5 constraints: 2a4d256a)
+com.palantir.dialogue:dialogue-target:6.59.0 (5 constraints: 2f4d216c)
 
 com.palantir.refreshable:refreshable:2.20.0 (2 constraints: 9b14acab)
 
-com.palantir.ri:resource-identifier:2.27.0 (3 constraints: 413094b2)
+com.palantir.ri:resource-identifier:2.27.0 (3 constraints: 4330c9b2)
 
 com.palantir.safe-logging:logger:3.22.0 (14 constraints: 52d75be8)
 
@@ -100,9 +100,9 @@ com.palantir.tritium:tritium-core:0.145.0 (1 constraints: 7210b6b2)
 
 com.palantir.tritium:tritium-ids:0.145.0 (1 constraints: fe0f9aa6)
 
-com.palantir.tritium:tritium-metrics:0.145.0 (5 constraints: 664c231c)
+com.palantir.tritium:tritium-metrics:0.145.0 (5 constraints: 694cc31c)
 
-com.palantir.tritium:tritium-registry:0.145.0 (6 constraints: 6b5fdfb1)
+com.palantir.tritium:tritium-registry:0.145.0 (6 constraints: 6e5f0cb3)
 
 com.squareup.okhttp3:okhttp:4.12.0 (3 constraints: 3b24fdc0)
 
