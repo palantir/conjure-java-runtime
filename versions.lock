@@ -46,7 +46,7 @@ com.netflix.feign:feign-core:8.18.0 (2 constraints: 1213df52)
 
 com.netflix.feign:feign-jackson:8.18.0 (1 constraints: 43056b3b)
 
-com.palantir.conjure.java:conjure-lib:8.102.0 (3 constraints: e92578a9)
+com.palantir.conjure.java:conjure-lib:8.103.0 (3 constraints: ea25daa9)
 
 com.palantir.conjure.java.api:errors:2.83.0 (5 constraints: f5446eb1)
 
