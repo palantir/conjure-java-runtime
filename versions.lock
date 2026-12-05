@@ -46,41 +46,41 @@ com.netflix.feign:feign-core:8.18.0 (2 constraints: 1213df52)
 
 com.netflix.feign:feign-jackson:8.18.0 (1 constraints: 43056b3b)
 
-com.palantir.conjure.java:conjure-lib:8.103.0 (3 constraints: ea25daa9)
+com.palantir.conjure.java:conjure-lib:8.103.0 (3 constraints: f0257caa)
 
-com.palantir.conjure.java.api:errors:2.84.0 (5 constraints: f6442ab2)
+com.palantir.conjure.java.api:errors:2.84.0 (5 constraints: f944bfb2)
 
-com.palantir.conjure.java.api:service-config:2.84.0 (3 constraints: ae28e5e4)
+com.palantir.conjure.java.api:service-config:2.84.0 (3 constraints: b02818e5)
 
 com.palantir.conjure.java.api:ssl-config:2.84.0 (2 constraints: 07187e87)
 
-com.palantir.deadlines:deadlines:0.31.0 (1 constraints: 660f1486)
+com.palantir.deadlines:deadlines:0.32.0 (1 constraints: 670f1786)
 
-com.palantir.dialogue:dialogue-apache-hc5-client:6.59.0 (1 constraints: 4605723b)
+com.palantir.dialogue:dialogue-apache-hc5-client:6.60.0 (1 constraints: 3e055b3b)
 
-com.palantir.dialogue:dialogue-blocking-channels:6.59.0 (2 constraints: e723dfb4)
+com.palantir.dialogue:dialogue-blocking-channels:6.60.0 (2 constraints: d72341b3)
 
-com.palantir.dialogue:dialogue-core:6.59.0 (2 constraints: 4d19e2ef)
+com.palantir.dialogue:dialogue-core:6.60.0 (2 constraints: 3d19e4ed)
 
-com.palantir.dialogue:dialogue-futures:6.59.0 (3 constraints: e33313c2)
+com.palantir.dialogue:dialogue-futures:6.60.0 (3 constraints: cb3386bd)
 
-com.palantir.dialogue:dialogue-serde:6.59.0 (1 constraints: 4605723b)
+com.palantir.dialogue:dialogue-serde:6.60.0 (1 constraints: 3e055b3b)
 
-com.palantir.dialogue:dialogue-target:6.59.0 (5 constraints: 2f4d216c)
+com.palantir.dialogue:dialogue-target:6.60.0 (5 constraints: 074d465c)
 
 com.palantir.refreshable:refreshable:2.20.0 (2 constraints: 9b14acab)
 
 com.palantir.ri:resource-identifier:2.27.0 (3 constraints: 4330c9b2)
 
-com.palantir.safe-logging:logger:3.22.0 (14 constraints: 54d733eb)
+com.palantir.safe-logging:logger:3.22.0 (14 constraints: 55d735ed)
 
 com.palantir.safe-logging:logger-slf4j:3.22.0 (1 constraints: 320e9150)
 
 com.palantir.safe-logging:logger-spi:3.22.0 (2 constraints: 731e78b0)
 
-com.palantir.safe-logging:preconditions:3.22.0 (21 constraints: 5b4d545d)
+com.palantir.safe-logging:preconditions:3.22.0 (21 constraints: 5c4d1a60)
 
-com.palantir.safe-logging:safe-logging:3.22.0 (19 constraints: eb2d4e15)
+com.palantir.safe-logging:safe-logging:3.22.0 (19 constraints: ec2dec17)
 
 com.palantir.safethreadlocalrandom:safe-thread-local-random:0.16.0 (1 constraints: 690f1b86)
 
@@ -100,9 +100,9 @@ com.palantir.tritium:tritium-core:0.145.0 (1 constraints: 7210b6b2)
 
 com.palantir.tritium:tritium-ids:0.145.0 (1 constraints: fe0f9aa6)
 
-com.palantir.tritium:tritium-metrics:0.145.0 (5 constraints: 694cc31c)
+com.palantir.tritium:tritium-metrics:0.145.0 (5 constraints: 6b4c111e)
 
-com.palantir.tritium:tritium-registry:0.145.0 (6 constraints: 6e5f0cb3)
+com.palantir.tritium:tritium-registry:0.145.0 (6 constraints: 705fb8b4)
 
 com.squareup.okhttp3:okhttp:4.12.0 (3 constraints: 3b24fdc0)
 
