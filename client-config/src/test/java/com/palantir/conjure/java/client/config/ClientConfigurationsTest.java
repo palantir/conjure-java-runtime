@@ -24,6 +24,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.net.HostAndPort;
 import com.palantir.conjure.java.api.config.service.ProxyConfiguration;
 import com.palantir.conjure.java.api.config.service.ServiceConfiguration;
+import com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode;
 import com.palantir.conjure.java.api.config.ssl.SslConfiguration;
 import com.palantir.conjure.java.config.ssl.SslSocketFactories;
 import com.palantir.tritium.metrics.registry.DefaultTaggedMetricRegistry;
@@ -67,9 +68,23 @@ public final class ClientConfigurationsTest {
         assertThat(actual.writeTimeout()).isEqualTo(Duration.ofMinutes(5));
         assertThat(actual.enableGcmCipherSuites()).isTrue();
         assertThat(actual.enableHttp2()).isEmpty();
+        assertThat(actual.tlsKeyExchangeMode()).isEmpty();
         assertThat(actual.fallbackToCommonNameVerification()).isFalse();
         assertThat(actual.proxy().select(URI.create("https://foo"))).containsExactly(Proxy.NO_PROXY);
         assertThat(actual.taggedMetricRegistry()).isSameAs(DefaultTaggedMetricRegistry.getDefault());
+    }
+
+    @Test
+    public void testFromServiceConfig_tlsKeyExchangeMode() {
+        for (TlsKeyExchangeMode mode : TlsKeyExchangeMode.values()) {
+            ServiceConfiguration serviceConfig = ServiceConfiguration.builder()
+                    .uris(uris)
+                    .security(SslConfiguration.of(Paths.get("src/test/resources/trustStore.jks")))
+                    .tlsKeyExchangeMode(mode)
+                    .build();
+            assertThat(ClientConfigurations.of(serviceConfig).tlsKeyExchangeMode())
+                    .contains(mode);
+        }
     }
 
     @Test
@@ -112,6 +127,7 @@ public final class ClientConfigurationsTest {
         assertThat(actual.writeTimeout()).isEqualTo(Duration.ofMinutes(5));
         assertThat(actual.enableGcmCipherSuites()).isTrue();
         assertThat(actual.enableHttp2()).isEmpty();
+        assertThat(actual.tlsKeyExchangeMode()).isEmpty();
         assertThat(actual.fallbackToCommonNameVerification()).isFalse();
         assertThat(actual.proxy().select(URI.create("https://foo"))).containsExactly(Proxy.NO_PROXY);
     }
