@@ -24,12 +24,14 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.net.HttpHeaders;
 import com.google.common.util.concurrent.ThreadFactoryBuilder;
 import com.palantir.conjure.java.api.config.service.BasicCredentials;
+import com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode;
 import com.palantir.conjure.java.api.config.service.UserAgent;
 import com.palantir.conjure.java.api.config.service.UserAgent.Agent;
 import com.palantir.conjure.java.api.config.service.UserAgents;
 import com.palantir.conjure.java.client.config.CipherSuites;
 import com.palantir.conjure.java.client.config.ClientConfiguration;
 import com.palantir.conjure.java.client.config.NodeSelectionStrategy;
+import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.exceptions.SafeIllegalArgumentException;
 import com.palantir.logsafe.logger.SafeLogger;
 import com.palantir.logsafe.logger.SafeLoggerFactory;
@@ -273,6 +275,7 @@ public final class OkHttpClients {
         }
 
         client.connectionSpecs(createConnectionSpecs());
+        warnIfTlsKeyExchangeModeUnsupported(config, serviceClass);
         if (!config.enableHttp2().orElse(DEFAULT_ENABLE_HTTP2)) {
             client.protocols(ImmutableList.of(Protocol.HTTP_1_1));
         }
@@ -322,6 +325,25 @@ public final class OkHttpClients {
         augmentedAgent = augmentedAgent.addAgent(UserAgent.Agent.of(
                 UserAgents.CONJURE_AGENT_NAME, maybeRemotingVersion != null ? maybeRemotingVersion : "0.0.0"));
         return augmentedAgent;
+    }
+
+    /**
+     * OkHttp clients do not configure TLS named groups, so they always use the JVM's defaults. On JDKs with
+     * post-quantum hybrid key exchange (JEP 527) the defaults prefer it, which matches
+     * {@link TlsKeyExchangeMode#PREFER_PQ}; any other explicitly configured mode is not honoured.
+     */
+    @VisibleForTesting
+    static boolean warnIfTlsKeyExchangeModeUnsupported(ClientConfiguration config, Class<?> serviceClass) {
+        Optional<TlsKeyExchangeMode> mode = config.tlsKeyExchangeMode();
+        if (mode.isPresent() && mode.get() != TlsKeyExchangeMode.PREFER_PQ) {
+            log.warn(
+                    "TLS key exchange mode is not supported by OkHttp clients; falling back to the JVM's default "
+                            + "named groups",
+                    SafeArg.of("serviceClass", serviceClass.getSimpleName()),
+                    SafeArg.of("tlsKeyExchangeMode", mode.get()));
+            return true;
+        }
+        return false;
     }
 
     private static ImmutableList<ConnectionSpec> createConnectionSpecs() {

@@ -22,6 +22,7 @@ import com.google.common.net.HostAndPort;
 import com.palantir.conjure.java.api.config.service.BasicCredentials;
 import com.palantir.conjure.java.api.config.service.PartialServiceConfiguration;
 import com.palantir.conjure.java.api.config.service.ServiceConfiguration;
+import com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode;
 import com.palantir.conjure.java.api.config.service.UserAgent;
 import com.palantir.logsafe.DoNotLog;
 import com.palantir.tritium.metrics.registry.TaggedMetricRegistry;
@@ -69,6 +70,12 @@ public interface ClientConfiguration {
 
     /** See {@link PartialServiceConfiguration#enableHttp2()}. */
     Optional<Boolean> enableHttp2();
+
+    /**
+     * See {@link PartialServiceConfiguration#tlsKeyExchangeMode()}. If absent, the client implementation's default
+     * mode is used.
+     */
+    Optional<TlsKeyExchangeMode> tlsKeyExchangeMode();
 
     /** See {@link PartialServiceConfiguration#fallbackToCommonNameVerification}. */
     boolean fallbackToCommonNameVerification();
