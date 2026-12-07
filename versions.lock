@@ -56,17 +56,17 @@ com.palantir.conjure.java.api:ssl-config:2.84.0 (2 constraints: 07187e87)
 
 com.palantir.deadlines:deadlines:0.32.0 (1 constraints: 670f1786)
 
-com.palantir.dialogue:dialogue-apache-hc5-client:6.60.0 (1 constraints: 3e055b3b)
+com.palantir.dialogue:dialogue-apache-hc5-client:6.61.0 (1 constraints: 3f055e3b)
 
-com.palantir.dialogue:dialogue-blocking-channels:6.60.0 (2 constraints: d72341b3)
+com.palantir.dialogue:dialogue-blocking-channels:6.61.0 (2 constraints: d92375b3)
 
-com.palantir.dialogue:dialogue-core:6.60.0 (2 constraints: 3d19e4ed)
+com.palantir.dialogue:dialogue-core:6.61.0 (2 constraints: 3f1924ee)
 
-com.palantir.dialogue:dialogue-futures:6.60.0 (3 constraints: cb3386bd)
+com.palantir.dialogue:dialogue-futures:6.61.0 (3 constraints: ce3318be)
 
-com.palantir.dialogue:dialogue-serde:6.60.0 (1 constraints: 3e055b3b)
+com.palantir.dialogue:dialogue-serde:6.61.0 (1 constraints: 3f055e3b)
 
-com.palantir.dialogue:dialogue-target:6.60.0 (5 constraints: 074d465c)
+com.palantir.dialogue:dialogue-target:6.61.0 (5 constraints: 0c4d425e)
 
 com.palantir.refreshable:refreshable:2.20.0 (2 constraints: 9b14acab)
 
@@ -84,7 +84,7 @@ com.palantir.safe-logging:safe-logging:3.22.0 (19 constraints: ec2dec17)
 
 com.palantir.safethreadlocalrandom:safe-thread-local-random:0.16.0 (1 constraints: 690f1b86)
 
-com.palantir.tokens:auth-tokens:4.15.0 (5 constraints: 3a48874c)
+com.palantir.tokens:auth-tokens:4.15.0 (5 constraints: 3c48bc4c)
 
 com.palantir.tracing:tracing:6.43.0 (8 constraints: ce7d5b92)
 
