@@ -31,7 +31,7 @@ import com.palantir.conjure.java.api.config.service.UserAgents;
 import com.palantir.conjure.java.client.config.CipherSuites;
 import com.palantir.conjure.java.client.config.ClientConfiguration;
 import com.palantir.conjure.java.client.config.NodeSelectionStrategy;
-import com.palantir.logsafe.SafeArg;
+import com.palantir.conjure.java.client.config.TlsKeyExchangeModes;
 import com.palantir.logsafe.exceptions.SafeIllegalArgumentException;
 import com.palantir.logsafe.logger.SafeLogger;
 import com.palantir.logsafe.logger.SafeLoggerFactory;
@@ -208,6 +208,10 @@ public final class OkHttpClients {
             boolean randomizeUrlOrder,
             boolean reshuffle,
             Supplier<BackoffStrategy> backoffStrategyFunction) {
+        // Fail before allocating any resources if the configured mode can't be used on this JDK.
+        TlsKeyExchangeMode tlsKeyExchangeMode = TlsKeyExchangeModes.mode(config);
+        TlsKeyExchangeModes.checkSupported(tlsKeyExchangeMode, serviceClass.getSimpleName());
+
         boolean enableClientQoS = shouldEnableQos(config.clientQoS());
         ConcurrencyLimiters concurrencyLimiters = new ConcurrencyLimiters(
                 limitReviver.get(), config.taggedMetricRegistry(), serviceClass, enableClientQoS);
@@ -238,7 +242,8 @@ public final class OkHttpClients {
         // SSL
         SSLSocketFactory sslSocketFactory = MetricRegistries.instrument(
                 config.taggedMetricRegistry(),
-                new KeepAliveSslSocketFactory(config.sslSocketFactory()),
+                new KeepAliveSslSocketFactory(
+                        new TlsKeyExchangeSslSocketFactory(config.sslSocketFactory(), tlsKeyExchangeMode)),
                 serviceClass.getSimpleName());
         client.sslSocketFactory(sslSocketFactory, config.trustManager());
         if (config.fallbackToCommonNameVerification()) {
@@ -274,8 +279,7 @@ public final class OkHttpClients {
                     .build());
         }
 
-        client.connectionSpecs(createConnectionSpecs());
-        warnIfTlsKeyExchangeModeUnsupported(config, serviceClass);
+        client.connectionSpecs(createConnectionSpecs(tlsKeyExchangeMode));
         if (!config.enableHttp2().orElse(DEFAULT_ENABLE_HTTP2)) {
             client.protocols(ImmutableList.of(Protocol.HTTP_1_1));
         }
@@ -327,29 +331,13 @@ public final class OkHttpClients {
         return augmentedAgent;
     }
 
-    /**
-     * OkHttp clients do not configure TLS named groups, so they always use the JVM's defaults. On JDKs with
-     * post-quantum hybrid key exchange (JEP 527) the defaults prefer it, which matches
-     * {@link TlsKeyExchangeMode#PREFER_PQ}; any other explicitly configured mode is not honoured.
-     */
     @VisibleForTesting
-    static boolean warnIfTlsKeyExchangeModeUnsupported(ClientConfiguration config, Class<?> serviceClass) {
-        Optional<TlsKeyExchangeMode> mode = config.tlsKeyExchangeMode();
-        if (mode.isPresent() && mode.get() != TlsKeyExchangeMode.PREFER_PQ) {
-            log.warn(
-                    "TLS key exchange mode is not supported by OkHttp clients; falling back to the JVM's default "
-                            + "named groups",
-                    SafeArg.of("serviceClass", serviceClass.getSimpleName()),
-                    SafeArg.of("tlsKeyExchangeMode", mode.get()));
-            return true;
-        }
-        return false;
-    }
-
-    private static ImmutableList<ConnectionSpec> createConnectionSpecs() {
+    static ImmutableList<ConnectionSpec> createConnectionSpecs(TlsKeyExchangeMode tlsKeyExchangeMode) {
         return ImmutableList.of(
                 new ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
-                        .tlsVersions(TlsVersion.TLS_1_3, TlsVersion.TLS_1_2)
+                        .tlsVersions(TlsKeyExchangeModes.supportedProtocols(
+                                new String[] {TlsVersion.TLS_1_3.javaName(), TlsVersion.TLS_1_2.javaName()},
+                                tlsKeyExchangeMode))
                         .cipherSuites(CipherSuites.allCipherSuites())
                         .build(),
                 ConnectionSpec.CLEARTEXT);

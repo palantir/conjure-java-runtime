@@ -20,14 +20,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.Socket;
-import java.net.SocketException;
 import javax.net.ssl.SSLSocketFactory;
 
 abstract class ForwardingSslSocketFactory extends SSLSocketFactory {
 
     abstract SSLSocketFactory getDelegate();
 
-    abstract Socket wrap(Socket socket) throws SocketException;
+    abstract Socket wrap(Socket socket) throws IOException;
 
     @Override
     public String[] getDefaultCipherSuites() {

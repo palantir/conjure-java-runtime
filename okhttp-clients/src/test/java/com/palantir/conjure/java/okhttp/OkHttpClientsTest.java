@@ -32,7 +32,6 @@ import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.UncheckedExecutionException;
 import com.google.common.util.concurrent.Uninterruptibles;
 import com.palantir.conjure.java.api.config.service.ServiceConfiguration;
-import com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode;
 import com.palantir.conjure.java.api.config.ssl.SslConfiguration;
 import com.palantir.conjure.java.api.errors.RemoteException;
 import com.palantir.conjure.java.api.errors.SerializableError;
@@ -229,39 +228,6 @@ public final class OkHttpClientsTest extends TestBase {
         HostMetrics actualMetrics = Iterables.getOnlyElement(hostMetrics);
 
         assertThat(actualMetrics.get2xx().getCount()).isGreaterThanOrEqualTo(1);
-    }
-
-    @Test
-    public void tlsKeyExchangeMode_onlyWarnsForUnsupportedModes() {
-        ClientConfiguration config = createTestConfig(url);
-        assertThat(OkHttpClients.warnIfTlsKeyExchangeModeUnsupported(config, OkHttpClientsTest.class))
-                .isFalse();
-        for (TlsKeyExchangeMode mode : TlsKeyExchangeMode.values()) {
-            ClientConfiguration withMode = ClientConfiguration.builder()
-                    .from(config)
-                    .tlsKeyExchangeMode(mode)
-                    .build();
-            assertThat(OkHttpClients.warnIfTlsKeyExchangeModeUnsupported(withMode, OkHttpClientsTest.class))
-                    .as("mode %s", mode)
-                    .isEqualTo(mode != TlsKeyExchangeMode.PREFER_PQ);
-        }
-    }
-
-    @Test
-    public void tlsKeyExchangeMode_unsupportedModeStillCreatesClient() throws IOException {
-        server.enqueue(new MockResponse().setBody("pong"));
-        OkHttpClient client = OkHttpClients.create(
-                ClientConfiguration.builder()
-                        .from(createTestConfig(url))
-                        .tlsKeyExchangeMode(TlsKeyExchangeMode.STRICT_PQ)
-                        .build(),
-                AGENT,
-                hostEventsSink,
-                OkHttpClientsTest.class);
-        try (Response response =
-                client.newCall(new Request.Builder().url(url).build()).execute()) {
-            assertThat(response.body().string()).isEqualTo("pong");
-        }
     }
 
     @Test
