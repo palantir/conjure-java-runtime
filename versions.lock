@@ -68,17 +68,17 @@ com.palantir.dialogue:dialogue-serde:6.61.0 (1 constraints: 3f055e3b)
 
 com.palantir.dialogue:dialogue-target:6.61.0 (5 constraints: 0c4d425e)
 
-com.palantir.refreshable:refreshable:2.20.0 (2 constraints: 9b14acab)
+com.palantir.refreshable:refreshable:2.21.0 (2 constraints: 9c14dcab)
 
 com.palantir.ri:resource-identifier:2.27.0 (3 constraints: 4330c9b2)
 
-com.palantir.safe-logging:logger:3.22.0 (14 constraints: 55d735ed)
+com.palantir.safe-logging:logger:3.22.0 (14 constraints: 56d70aee)
 
 com.palantir.safe-logging:logger-slf4j:3.22.0 (1 constraints: 320e9150)
 
 com.palantir.safe-logging:logger-spi:3.22.0 (2 constraints: 731e78b0)
 
-com.palantir.safe-logging:preconditions:3.22.0 (21 constraints: 5c4d1a60)
+com.palantir.safe-logging:preconditions:3.22.0 (21 constraints: 5d4d8461)
 
 com.palantir.safe-logging:safe-logging:3.22.0 (19 constraints: ec2dec17)
 
