@@ -72,8 +72,9 @@ public interface ClientConfiguration {
     Optional<Boolean> enableHttp2();
 
     /**
-     * See {@link PartialServiceConfiguration#tlsKeyExchangeMode()}. If absent, the client implementation's default
-     * mode is used.
+     * See {@link PartialServiceConfiguration#tlsKeyExchangeMode()} and
+     * {@link com.palantir.conjure.java.api.config.service.ServicesConfigBlock#defaultTlsKeyExchangeMode()}. If absent,
+     * the client implementation's default mode is used.
      */
     Optional<TlsKeyExchangeMode> tlsKeyExchangeMode();
 
