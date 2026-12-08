@@ -19,7 +19,6 @@ package com.palantir.conjure.java.clients;
 import com.google.errorprone.annotations.CheckReturnValue;
 import com.palantir.conjure.java.api.config.service.ServiceConfiguration;
 import com.palantir.conjure.java.api.config.service.ServicesConfigBlock;
-import com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode;
 import com.palantir.conjure.java.api.config.service.UserAgent;
 import com.palantir.conjure.java.api.errors.ConjureErrorParameterFormat;
 import com.palantir.conjure.java.client.config.ClientConfiguration;
@@ -85,12 +84,6 @@ public final class ConjureClients {
         T withMaxNumRetries(int maxNumRetries);
 
         T withQueueTimeout(Duration duration);
-
-        /**
-         * Which TLS key exchange mechanisms clients offer, unless a mode is configured for the service. See
-         * {@link ClientConfiguration#tlsKeyExchangeMode()}.
-         */
-        T withTlsKeyExchangeMode(TlsKeyExchangeMode mode);
 
         T withTaggedMetrics(TaggedMetricRegistry metrics);
 

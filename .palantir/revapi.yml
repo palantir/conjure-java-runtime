@@ -137,9 +137,6 @@ acceptedBreaks:
   "8.52.0":
     com.palantir.conjure.java.runtime:client-config:
     - code: "java.method.addedToInterface"
-      new: "method T com.palantir.conjure.java.clients.ConjureClients.WithClientOptions<T>::withTlsKeyExchangeMode(com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode)"
-      justification: "Adding support for configuring the TLS key exchange mode"
-    - code: "java.method.addedToInterface"
       new: "method java.util.Optional<com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode>\
         \ com.palantir.conjure.java.client.config.ClientConfiguration::tlsKeyExchangeMode()"
       justification: "Adding support for configuring the TLS key exchange mode"

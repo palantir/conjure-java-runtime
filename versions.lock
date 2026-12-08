@@ -48,11 +48,11 @@ com.netflix.feign:feign-jackson:8.18.0 (1 constraints: 43056b3b)
 
 com.palantir.conjure.java:conjure-lib:8.103.0 (3 constraints: f0257caa)
 
-com.palantir.conjure.java.api:errors:2.84.0-1-ga90fcbc (5 constraints: 4348a15e)
+com.palantir.conjure.java.api:errors:2.84.0-3-g689050a (5 constraints: 8a4727d6)
 
-com.palantir.conjure.java.api:service-config:2.84.0-1-ga90fcbc (3 constraints: fa2b3783)
+com.palantir.conjure.java.api:service-config:2.84.0-3-g689050a (3 constraints: 412b0e36)
 
-com.palantir.conjure.java.api:ssl-config:2.84.0-1-ga90fcbc (2 constraints: 9b1e69c2)
+com.palantir.conjure.java.api:ssl-config:2.84.0-3-g689050a (2 constraints: 291dfc8d)
 
 com.palantir.deadlines:deadlines:0.32.0 (1 constraints: 670f1786)
 
