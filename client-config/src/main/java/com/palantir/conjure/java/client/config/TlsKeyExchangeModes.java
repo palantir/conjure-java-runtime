@@ -79,7 +79,10 @@ public final class TlsKeyExchangeModes {
     static final ImmutableList<String> PQ_NAMED_GROUPS =
             ImmutableList.of(X25519MLKEM768, "SecP384r1MLKEM1024", "SecP256r1MLKEM768", "MLKEM1024", "MLKEM768");
 
-    /** Approved classical TLS named groups, in preference order. */
+    /**
+     * Approved classical TLS named groups, in preference order. Intentionally narrower than the JDK defaults (excludes
+     * {@code secp521r1}, {@code x448}, and {@code ffdhe*}) to keep a consistent cross-language allowlist.
+     */
     @VisibleForTesting
     static final ImmutableList<String> CLASSICAL_NAMED_GROUPS = ImmutableList.of(X25519, "secp384r1", "secp256r1");
 
