@@ -17,7 +17,6 @@
 package com.palantir.conjure.java.client.config;
 
 import com.google.common.annotations.VisibleForTesting;
-import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
 import com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode;
 import com.palantir.logsafe.Preconditions;
@@ -25,23 +24,15 @@ import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.exceptions.SafeIllegalStateException;
 import com.palantir.logsafe.logger.SafeLogger;
 import com.palantir.logsafe.logger.SafeLoggerFactory;
-import java.io.IOException;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
-import java.nio.BufferUnderflowException;
-import java.nio.ByteBuffer;
-import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLParameters;
-import javax.net.ssl.TrustManager;
 
 /**
  * Applies a {@link TlsKeyExchangeMode} to the TLS connections made by clients, so that every client implementation
@@ -120,16 +111,6 @@ public final class TlsKeyExchangeModes {
 
     private static final String TLS_V1_3 = "TLSv1.3";
 
-    // IANA TLS registry values, used to inspect a ClientHello.
-    private static final int HANDSHAKE_CONTENT_TYPE = 22;
-    private static final int CLIENT_HELLO_HANDSHAKE_TYPE = 1;
-    private static final int SUPPORTED_GROUPS_EXTENSION = 10;
-    private static final int X25519MLKEM768_ID = 0x11EC;
-
-    // Whether the JDK implements X25519MLKEM768 does not change, so is only determined once.
-    private static final Supplier<Boolean> SUPPORTS_X25519MLKEM768 =
-            Suppliers.memoize(TlsKeyExchangeModes::probeX25519MlKem768Support);
-
     // Only log the lack of post-quantum support once, rather than for every client.
     private static final AtomicBoolean LOGGED_PREFER_PQ_UNAVAILABLE = new AtomicBoolean();
 
@@ -181,7 +162,7 @@ public final class TlsKeyExchangeModes {
      * @throws SafeIllegalStateException if the mode cannot be used on this JDK
      */
     public static void checkSupported(TlsKeyExchangeMode mode, String clientName) {
-        checkSupported(mode, clientName, SUPPORTS_X25519MLKEM768.get());
+        checkSupported(mode, clientName, TlsNamedGroupProbe.isX25519MlKem768Supported());
     }
 
     @VisibleForTesting
@@ -321,81 +302,8 @@ public final class TlsKeyExchangeModes {
         return false;
     }
 
-    /**
-     * Returns true if the JDK implements {@code X25519MLKEM768}. JSSE ignores named groups it does not implement, and
-     * filters the groups it reports by {@code jdk.tls.namedGroups}, so this generates a ClientHello offering only
-     * {@code X25519MLKEM768}, and checks whether the group is present. Returns false if this cannot be determined.
-     */
-    @VisibleForTesting
-    static boolean probeX25519MlKem768Support() {
-        if (SET_NAMED_GROUPS == null) {
-            return false;
-        }
-        try {
-            SSLContext context = SSLContext.getInstance(TLS_V1_3);
-            // No trust managers are needed to generate a ClientHello.
-            context.init(null, new TrustManager[0], null);
-            SSLEngine engine = context.createSSLEngine();
-            engine.setUseClientMode(true);
-            SSLParameters parameters = engine.getSSLParameters();
-            parameters.setProtocols(new String[] {TLS_V1_3});
-            setNamedGroups(parameters, new String[] {X25519MLKEM768});
-            engine.setSSLParameters(parameters);
-            ByteBuffer clientHello = ByteBuffer.allocate(engine.getSession().getPacketBufferSize());
-            engine.wrap(ByteBuffer.allocate(0), clientHello);
-            engine.closeOutbound();
-            clientHello.flip();
-            return offersNamedGroup(clientHello, X25519MLKEM768_ID);
-        } catch (GeneralSecurityException | IOException | RuntimeException e) {
-            log.warn("Unable to determine whether the JDK implements the TLS named group X25519MLKEM768", e);
-            return false;
-        }
-    }
-
-    /** Returns true if {@code record}, a TLS record holding a ClientHello, lists {@code namedGroup}. */
-    @VisibleForTesting
-    static boolean offersNamedGroup(ByteBuffer record, int namedGroup) {
-        try {
-            if (record.get() != HANDSHAKE_CONTENT_TYPE) {
-                return false;
-            }
-            skip(record, 2 + 2); // legacy_record_version, length
-            if (record.get() != CLIENT_HELLO_HANDSHAKE_TYPE) {
-                return false;
-            }
-            skip(record, 3 + 2 + 32); // length, legacy_version, random
-            skip(record, Byte.toUnsignedInt(record.get())); // legacy_session_id
-            skip(record, Short.toUnsignedInt(record.getShort())); // cipher_suites
-            skip(record, Byte.toUnsignedInt(record.get())); // legacy_compression_methods
-            ByteBuffer extensions = slice(record, Short.toUnsignedInt(record.getShort()));
-            while (extensions.hasRemaining()) {
-                int type = Short.toUnsignedInt(extensions.getShort());
-                ByteBuffer data = slice(extensions, Short.toUnsignedInt(extensions.getShort()));
-                if (type == SUPPORTED_GROUPS_EXTENSION) {
-                    ByteBuffer groups = slice(data, Short.toUnsignedInt(data.getShort()));
-                    while (groups.hasRemaining()) {
-                        if (Short.toUnsignedInt(groups.getShort()) == namedGroup) {
-                            return true;
-                        }
-                    }
-                }
-            }
-            return false;
-        } catch (BufferUnderflowException | IllegalArgumentException e) {
-            // Truncated or malformed.
-            return false;
-        }
-    }
-
-    private static ByteBuffer slice(ByteBuffer buffer, int length) {
-        ByteBuffer slice = buffer.slice();
-        slice.limit(length);
-        skip(buffer, length);
-        return slice;
-    }
-
-    private static void skip(ByteBuffer buffer, int length) {
-        buffer.position(buffer.position() + length);
+    static boolean canSetNamedGroups() {
+        return SET_NAMED_GROUPS != null;
     }
 
     /** Invokes {@code SSLParameters#getNamedGroups}, returning null if the runtime does not support it. */

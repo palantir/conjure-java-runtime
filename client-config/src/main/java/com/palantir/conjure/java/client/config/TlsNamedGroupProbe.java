@@ -1,0 +1,146 @@
+/*
+ * (c) Copyright 2026 Palantir Technologies Inc. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.palantir.conjure.java.client.config;
+
+import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.Suppliers;
+import com.palantir.logsafe.SafeArg;
+import com.palantir.logsafe.logger.SafeLogger;
+import com.palantir.logsafe.logger.SafeLoggerFactory;
+import java.io.IOException;
+import java.nio.BufferUnderflowException;
+import java.nio.ByteBuffer;
+import java.security.GeneralSecurityException;
+import java.util.function.Supplier;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.TrustManager;
+
+/**
+ * Probes whether the JDK's default TLS provider actually advertises a given TLS 1.3 named group in a ClientHello.
+ * <p>
+ * JSSE has no {@code getSupportedNamedGroups} API: {@code SSLParameters#getNamedGroups()} is filtered by
+ * {@code jdk.tls.namedGroups} and does not reflect {@code jdk.tls.disabledAlgorithms}, while
+ * {@code setNamedGroups} silently ignores unimplemented names. Generating a ClientHello with an {@link SSLEngine}
+ * and checking its {@code supported_groups} extension reliably determines runtime support.
+ */
+final class TlsNamedGroupProbe {
+
+    private static final SafeLogger log = SafeLoggerFactory.get(TlsNamedGroupProbe.class);
+
+    private static final String TLS_V1_3 = "TLSv1.3";
+
+    // IANA TLS registry values.
+    private static final int HANDSHAKE_CONTENT_TYPE = 22;
+    private static final int CLIENT_HELLO_HANDSHAKE_TYPE = 1;
+    private static final int SUPPORTED_GROUPS_EXTENSION = 10;
+
+    @VisibleForTesting
+    static final int X25519MLKEM768_ID = 0x11EC;
+
+    // Whether the JDK implements X25519MLKEM768 does not change, so is only determined once.
+    private static final Supplier<Boolean> SUPPORTS_X25519MLKEM768 =
+            Suppliers.memoize(() -> isSupported(TlsKeyExchangeModes.X25519MLKEM768, X25519MLKEM768_ID));
+
+    private TlsNamedGroupProbe() {}
+
+    static boolean isX25519MlKem768Supported() {
+        return SUPPORTS_X25519MLKEM768.get();
+    }
+
+    /**
+     * Returns true if the JDK's default TLS 1.3 provider offers {@code groupName} (with IANA code point
+     * {@code ianaGroupId}) when configured as the sole named group on an {@link SSLEngine}.
+     */
+    @VisibleForTesting
+    static boolean isSupported(String groupName, int ianaGroupId) {
+        if (!TlsKeyExchangeModes.canSetNamedGroups()) {
+            return false;
+        }
+        try {
+            SSLContext context = SSLContext.getInstance(TLS_V1_3);
+            // No trust managers are needed to generate a ClientHello.
+            context.init(null, new TrustManager[0], null);
+            SSLEngine engine = context.createSSLEngine();
+            engine.setUseClientMode(true);
+            SSLParameters parameters = engine.getSSLParameters();
+            parameters.setProtocols(new String[] {TLS_V1_3});
+            TlsKeyExchangeModes.setNamedGroups(parameters, new String[] {groupName});
+            engine.setSSLParameters(parameters);
+            ByteBuffer clientHello = ByteBuffer.allocate(engine.getSession().getPacketBufferSize());
+            engine.wrap(ByteBuffer.allocate(0), clientHello);
+            engine.closeOutbound();
+            clientHello.flip();
+            return offersNamedGroup(clientHello, ianaGroupId);
+        } catch (GeneralSecurityException | IOException | RuntimeException e) {
+            log.warn(
+                    "Unable to determine whether the JDK implements the TLS named group",
+                    SafeArg.of("namedGroup", groupName),
+                    e);
+            return false;
+        }
+    }
+
+    /** Returns true if {@code record}, a TLS record holding a ClientHello, lists {@code ianaGroupId}. */
+    @VisibleForTesting
+    static boolean offersNamedGroup(ByteBuffer record, int ianaGroupId) {
+        try {
+            if (Byte.toUnsignedInt(record.get()) != HANDSHAKE_CONTENT_TYPE) {
+                return false;
+            }
+            skip(record, 2); // legacy_record_version
+            ByteBuffer payload = slice(record, Short.toUnsignedInt(record.getShort()));
+            if (Byte.toUnsignedInt(payload.get()) != CLIENT_HELLO_HANDSHAKE_TYPE) {
+                return false;
+            }
+            skip(payload, 3 + 2 + 32); // handshake length, legacy_version, random
+            skip(payload, Byte.toUnsignedInt(payload.get())); // legacy_session_id
+            skip(payload, Short.toUnsignedInt(payload.getShort())); // cipher_suites
+            skip(payload, Byte.toUnsignedInt(payload.get())); // legacy_compression_methods
+            ByteBuffer extensions = slice(payload, Short.toUnsignedInt(payload.getShort()));
+            while (extensions.hasRemaining()) {
+                int type = Short.toUnsignedInt(extensions.getShort());
+                ByteBuffer data = slice(extensions, Short.toUnsignedInt(extensions.getShort()));
+                if (type == SUPPORTED_GROUPS_EXTENSION) {
+                    ByteBuffer groups = slice(data, Short.toUnsignedInt(data.getShort()));
+                    while (groups.hasRemaining()) {
+                        if (Short.toUnsignedInt(groups.getShort()) == ianaGroupId) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+            }
+            return false;
+        } catch (BufferUnderflowException | IllegalArgumentException e) {
+            // Truncated or malformed.
+            return false;
+        }
+    }
+
+    private static ByteBuffer slice(ByteBuffer buffer, int length) {
+        ByteBuffer slice = buffer.slice();
+        slice.limit(length);
+        skip(buffer, length);
+        return slice;
+    }
+
+    private static void skip(ByteBuffer buffer, int length) {
+        buffer.position(buffer.position() + length);
+    }
+}

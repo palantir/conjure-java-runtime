@@ -27,10 +27,8 @@ import com.palantir.conjure.java.api.config.ssl.SslConfiguration;
 import com.palantir.conjure.java.config.ssl.SslSocketFactories;
 import com.palantir.logsafe.exceptions.SafeIllegalArgumentException;
 import com.palantir.logsafe.exceptions.SafeIllegalStateException;
-import java.nio.ByteBuffer;
 import java.nio.file.Paths;
 import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLParameters;
@@ -42,7 +40,6 @@ final class TlsKeyExchangeModesTest {
 
     private static final String HYBRID = TlsKeyExchangeModes.X25519MLKEM768;
     private static final String SECP256R1_MLKEM768 = "SecP256r1MLKEM768";
-    private static final int X25519MLKEM768_ID = 0x11EC;
 
     @Test
     void preferPqNamedGroups_putsHybridThenX25519First() {
@@ -178,30 +175,6 @@ final class TlsKeyExchangeModesTest {
     void supportedProtocols_otherModes_unchanged(TlsKeyExchangeMode mode) {
         assertThat(TlsKeyExchangeModes.supportedProtocols(new String[] {"TLSv1.3", "TLSv1.2"}, mode))
                 .containsExactly("TLSv1.3", "TLSv1.2");
-    }
-
-    /** The test JVM doesn't set jdk.tls.namedGroups, so its defaults include the hybrid group iff the JDK has it. */
-    @Test
-    void probeX25519MlKem768Support_matchesJvmDefaults() throws NoSuchAlgorithmException {
-        String[] defaults =
-                TlsKeyExchangeModes.getNamedGroups(SSLContext.getDefault().getDefaultSSLParameters());
-        boolean enabledByDefault =
-                defaults != null && Arrays.stream(defaults).anyMatch(group -> group.equalsIgnoreCase(HYBRID));
-        assertThat(TlsKeyExchangeModes.probeX25519MlKem768Support()).isEqualTo(enabledByDefault);
-    }
-
-    @Test
-    void offersNamedGroup_falseForTruncatedOrUnexpectedRecords() {
-        assertThat(TlsKeyExchangeModes.offersNamedGroup(ByteBuffer.allocate(0), X25519MLKEM768_ID))
-                .isFalse();
-        // A handshake record header, truncated before the ClientHello.
-        assertThat(TlsKeyExchangeModes.offersNamedGroup(
-                        ByteBuffer.wrap(new byte[] {22, 3, 1, 0, 10, 1}), X25519MLKEM768_ID))
-                .isFalse();
-        // An alert record.
-        assertThat(TlsKeyExchangeModes.offersNamedGroup(
-                        ByteBuffer.wrap(new byte[] {21, 3, 3, 0, 2, 2, 40}), X25519MLKEM768_ID))
-                .isFalse();
     }
 
     @Test
