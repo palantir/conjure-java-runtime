@@ -28,8 +28,6 @@ import com.palantir.conjure.java.config.ssl.SslSocketFactories;
 import com.palantir.logsafe.exceptions.SafeIllegalArgumentException;
 import com.palantir.logsafe.exceptions.SafeIllegalStateException;
 import java.nio.file.Paths;
-import java.security.NoSuchAlgorithmException;
-import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLParameters;
 import org.junit.jupiter.api.Test;
@@ -38,120 +36,70 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 final class TlsKeyExchangeModesTest {
 
-    private static final String HYBRID = TlsKeyExchangeModes.X25519MLKEM768;
-    private static final String SECP256R1_MLKEM768 = "SecP256r1MLKEM768";
-
     @Test
-    void preferPqNamedGroups_putsHybridThenX25519First() {
-        assertThat(TlsKeyExchangeModes.preferPqNamedGroups(new String[] {"secp256r1", "x25519", HYBRID, "x448"}))
-                .containsExactly(HYBRID, "x25519", "secp256r1", "x448");
+    void namedGroups_preferPq_putsPqBeforeClassical() {
+        assertThat(TlsKeyExchangeModes.namedGroups(TlsKeyExchangeMode.PREFER_PQ))
+                .containsExactly(
+                        "X25519MLKEM768",
+                        "SecP384r1MLKEM1024",
+                        "SecP256r1MLKEM768",
+                        "MLKEM1024",
+                        "MLKEM768",
+                        "x25519",
+                        "secp384r1",
+                        "secp256r1");
     }
 
     @Test
-    void preferPqNamedGroups_addsMissingGroups() {
-        assertThat(TlsKeyExchangeModes.preferPqNamedGroups(new String[] {"secp256r1"}))
-                .containsExactly(HYBRID, "x25519", "secp256r1");
-        assertThat(TlsKeyExchangeModes.preferPqNamedGroups(new String[0])).containsExactly(HYBRID, "x25519");
+    void namedGroups_strictPq_containsOnlyPqGroups() {
+        assertThat(TlsKeyExchangeModes.namedGroups(TlsKeyExchangeMode.STRICT_PQ))
+                .containsExactly("X25519MLKEM768", "SecP384r1MLKEM1024", "SecP256r1MLKEM768", "MLKEM1024", "MLKEM768");
     }
 
     @Test
-    void preferPqNamedGroups_keepsOtherHybridGroupsInOrder() {
-        assertThat(TlsKeyExchangeModes.preferPqNamedGroups(
-                        new String[] {"secp256r1", SECP256R1_MLKEM768, "x25519", HYBRID}))
-                .containsExactly(HYBRID, "x25519", "secp256r1", SECP256R1_MLKEM768);
+    void namedGroups_classical_containsOnlyClassicalGroups() {
+        assertThat(TlsKeyExchangeModes.namedGroups(TlsKeyExchangeMode.CLASSICAL))
+                .containsExactly("x25519", "secp384r1", "secp256r1");
     }
 
-    @Test
-    void preferPqNamedGroups_isCaseInsensitive() {
-        assertThat(TlsKeyExchangeModes.preferPqNamedGroups(new String[] {"X25519", "x25519mlkem768", "secp256r1"}))
-                .containsExactly(HYBRID, "x25519", "secp256r1");
-    }
-
-    @Test
-    void classicalNamedGroups_removesAllHybridGroups() {
-        assertThat(TlsKeyExchangeModes.classicalNamedGroups(
-                        new String[] {SECP256R1_MLKEM768, "x25519", "x25519mlkem768", "secp256r1"}))
-                .containsExactly("x25519", "secp256r1");
-    }
-
-    @Test
-    void classicalNamedGroups_noOpWhenAbsent() {
-        assertThat(TlsKeyExchangeModes.classicalNamedGroups(new String[] {"x25519", "secp256r1"}))
-                .containsExactly("x25519", "secp256r1");
-    }
-
-    @Test
-    void apply_preferPq_putsHybridThenX25519First() throws SSLHandshakeException {
-        SSLParameters parameters = parametersWithNamedGroups("secp256r1", "x25519");
-        TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.PREFER_PQ);
-        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).containsExactly(HYBRID, "x25519", "secp256r1");
-    }
-
-    @Test
-    void apply_preferPq_leavesUnsetNamedGroupsUnset() throws SSLHandshakeException {
-        // Doesn't require JDK 20+: a new SSLParameters has no named groups, and older runtimes also report null.
+    @ParameterizedTest
+    @EnumSource(TlsKeyExchangeMode.class)
+    void apply_setsAllowlistRegardlessOfExistingNamedGroups(TlsKeyExchangeMode mode) throws SSLHandshakeException {
+        assumeThat(SslParametersNamedGroups.canSetNamedGroups()).isTrue();
         SSLParameters parameters = new SSLParameters();
-        TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.PREFER_PQ);
-        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).isNull();
+        SslParametersNamedGroups.setNamedGroups(parameters, new String[] {"ffdhe2048"});
+        TlsKeyExchangeModes.apply(parameters, mode);
+        assertThat(SslParametersNamedGroups.getNamedGroups(parameters))
+                .containsExactly(TlsKeyExchangeModes.namedGroups(mode));
+    }
+
+    @ParameterizedTest
+    @EnumSource(TlsKeyExchangeMode.class)
+    void apply_setsAllowlistWhenNamedGroupsUnset(TlsKeyExchangeMode mode) throws SSLHandshakeException {
+        assumeThat(SslParametersNamedGroups.canSetNamedGroups()).isTrue();
+        SSLParameters parameters = new SSLParameters();
+        TlsKeyExchangeModes.apply(parameters, mode);
+        assertThat(SslParametersNamedGroups.getNamedGroups(parameters))
+                .containsExactly(TlsKeyExchangeModes.namedGroups(mode));
     }
 
     @Test
-    void apply_classical_removesHybridGroups() throws SSLHandshakeException {
-        SSLParameters parameters = parametersWithNamedGroups(HYBRID, "x25519", "secp256r1");
-        TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.CLASSICAL);
-        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).containsExactly("x25519", "secp256r1");
-    }
-
-    @Test
-    void apply_classical_throwsWithOnlyHybridGroups() {
-        SSLParameters parameters = parametersWithNamedGroups(HYBRID, SECP256R1_MLKEM768);
-        assertThatThrownBy(() -> TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.CLASSICAL))
+    void apply_strictPq_throwsWhenSetNamedGroupsUnavailable() {
+        assumeThat(SslParametersNamedGroups.canSetNamedGroups()).isFalse();
+        assertThatThrownBy(() -> TlsKeyExchangeModes.apply(new SSLParameters(), TlsKeyExchangeMode.STRICT_PQ))
                 .isInstanceOf(SSLHandshakeException.class)
-                .hasMessageContaining("CLASSICAL");
+                .hasMessageContaining("STRICT_PQ");
     }
 
-    @Test
-    void apply_classical_leavesUnsetNamedGroupsUnset() throws SSLHandshakeException {
+    @ParameterizedTest
+    @EnumSource(
+            value = TlsKeyExchangeMode.class,
+            names = {"PREFER_PQ", "CLASSICAL"})
+    void apply_otherModes_noOpWhenSetNamedGroupsUnavailable(TlsKeyExchangeMode mode) throws SSLHandshakeException {
+        assumeThat(SslParametersNamedGroups.canSetNamedGroups()).isFalse();
         SSLParameters parameters = new SSLParameters();
-        TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.CLASSICAL);
+        TlsKeyExchangeModes.apply(parameters, mode);
         assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).isNull();
-    }
-
-    @Test
-    void strictPqNamedGroups_putsHybridFirstAndKeepsOtherHybridGroups() {
-        assertThat(TlsKeyExchangeModes.strictPqNamedGroups(
-                        new String[] {"x25519", SECP256R1_MLKEM768, "secp256r1", "x25519mlkem768", "ffdhe2048"}))
-                .containsExactly(HYBRID, SECP256R1_MLKEM768);
-    }
-
-    @Test
-    void strictPqNamedGroups_addsHybridGroup() {
-        assertThat(TlsKeyExchangeModes.strictPqNamedGroups(new String[] {"x25519", "secp256r1"}))
-                .containsExactly(HYBRID);
-        assertThat(TlsKeyExchangeModes.strictPqNamedGroups(new String[0])).containsExactly(HYBRID);
-    }
-
-    @Test
-    void apply_strictPq_putsHybridFirstAndKeepsOtherHybridGroups() throws SSLHandshakeException {
-        SSLParameters parameters =
-                parametersWithNamedGroups("x25519", "secp256r1mlkem768", "secp256r1", HYBRID, "ffdhe2048");
-        TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.STRICT_PQ);
-        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).containsExactly(HYBRID, "secp256r1mlkem768");
-    }
-
-    @Test
-    void apply_strictPq_addsHybridGroupWhenJvmExcludesIt() throws SSLHandshakeException {
-        SSLParameters parameters = parametersWithNamedGroups("x25519", "secp256r1");
-        TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.STRICT_PQ);
-        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).containsExactly(HYBRID);
-    }
-
-    @Test
-    void apply_strictPq_setsHybridGroupWhenNamedGroupsUnset() throws SSLHandshakeException {
-        assumeNamedGroupsSupported();
-        SSLParameters parameters = new SSLParameters();
-        TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.STRICT_PQ);
-        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).containsExactly(HYBRID);
     }
 
     @Test
@@ -218,23 +166,5 @@ final class TlsKeyExchangeModesTest {
                             .build()))
                     .isEqualTo(mode);
         }
-    }
-
-    /** Skips the current test on runtimes without {@code SSLParameters#getNamedGroups}, which was added in JDK 20. */
-    private static void assumeNamedGroupsSupported() {
-        try {
-            assumeThat(SslParametersNamedGroups.getNamedGroups(
-                            SSLContext.getDefault().createSSLEngine().getSSLParameters()))
-                    .isNotNull();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static SSLParameters parametersWithNamedGroups(String... namedGroups) {
-        assumeNamedGroupsSupported();
-        SSLParameters parameters = new SSLParameters();
-        SslParametersNamedGroups.setNamedGroups(parameters, namedGroups);
-        return parameters;
     }
 }

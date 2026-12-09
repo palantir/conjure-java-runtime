@@ -16,6 +16,7 @@
 
 package com.palantir.conjure.java.client.config;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.palantir.logsafe.Preconditions;
 import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.exceptions.SafeIllegalStateException;
@@ -51,6 +52,7 @@ final class SslParametersNamedGroups {
 
     /** Invokes {@code SSLParameters#getNamedGroups}, returning null if the runtime does not support it. */
     @Nullable
+    @VisibleForTesting
     static String[] getNamedGroups(SSLParameters sslParameters) {
         if (GET_NAMED_GROUPS == null) {
             return null;

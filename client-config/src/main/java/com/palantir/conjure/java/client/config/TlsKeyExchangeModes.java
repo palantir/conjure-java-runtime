@@ -26,7 +26,6 @@ import com.palantir.logsafe.logger.SafeLogger;
 import com.palantir.logsafe.logger.SafeLoggerFactory;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Stream;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLParameters;
 
@@ -43,45 +42,27 @@ import javax.net.ssl.SSLParameters;
  *     handshake begins.</li>
  * </ol>
  * <p>
- * JEP 527 delivers three TLS 1.3 key exchange schemes that combine ML-KEM with traditional ECDHE. This was delivered
- * in JDK 27, and backported to JDK 25, where {@code X25519MLKEM768} is the most preferred named group by default (the
- * other two hybrid schemes use different curves, and are not enabled by default).
- * <p>
- * See:
+ * Each {@link TlsKeyExchangeMode} maps to an explicit allowlist of TLS named groups, applied regardless of the JVM's
+ * default named groups or {@code jdk.tls.namedGroups} system property (JSSE silently ignores named groups that the
+ * runtime does not implement):
  * <ul>
- *     <li><a href="https://bugs.openjdk.org/browse/JDK-8314323">JDK-8314323</a></li>
- *     <li><a href="https://github.com/openjdk/jdk25u/commit/83e90e7d76e9ca804384d47a4d529e91f79d8981">jdk25u commit 83e90e7d76</a></li>
+ *     <li>{@link TlsKeyExchangeMode#PREFER_PQ} (the default) offers post-quantum groups ({@code X25519MLKEM768}
+ *     most preferred) followed by classical groups ({@code x25519} most preferred). On JDKs with JEP 527, JSSE sends
+ *     key shares for both {@code X25519MLKEM768} and {@code x25519}, so servers without post-quantum support
+ *     negotiate classical key exchange without an extra round trip. TLS 1.2 remains enabled.</li>
+ *     <li>{@link TlsKeyExchangeMode#STRICT_PQ} enables only TLS 1.3 and offers only post-quantum groups
+ *     ({@code X25519MLKEM768} most preferred), so handshakes with servers that do not support post-quantum key
+ *     exchange fail. Building a client in this mode fails if the JDK does not implement {@code X25519MLKEM768}.</li>
+ *     <li>{@link TlsKeyExchangeMode#CLASSICAL} offers only classical groups ({@code x25519} most preferred) and no
+ *     post-quantum groups, avoiding the larger ClientHello messages that broken middleboxes mishandle (see
+ *     <a href="https://tldr.fail">tldr.fail</a>). Handshakes with servers that require post-quantum key exchange
+ *     fail.</li>
  * </ul>
- * <p>
- * The hybrid key share makes the ClientHello large enough that some TLS implementations, and middleboxes, which
- * expect it to arrive in a single TCP read fail the handshake (see <a href="https://tldr.fail">tldr.fail</a>). Each
- * {@link TlsKeyExchangeMode} trades off post-quantum protection against compatibility with such implementations:
- * <ul>
- *     <li>{@link TlsKeyExchangeMode#PREFER_PQ} (the default) offers {@code X25519MLKEM768} first and {@code x25519}
- *     second, followed by the JVM's other configured named groups, even if the JVM's configuration (the JDK defaults,
- *     or the {@code jdk.tls.namedGroups} system property) orders them differently or excludes them. Key shares are
- *     sent for both, so servers without post-quantum support negotiate classical key exchange without an extra round
- *     trip. TLS 1.2 remains enabled. JDKs without the hybrid groups ignore {@code X25519MLKEM768}, so this behaves
- *     like a classical client that prefers {@code x25519}.</li>
- *     <li>{@link TlsKeyExchangeMode#STRICT_PQ} enables only TLS 1.3 and offers only {@code X25519MLKEM768}, followed
- *     by any other hybrid groups the JVM is configured with, so handshakes with servers that support none of them
- *     fail. Like {@link TlsKeyExchangeMode#PREFER_PQ}, this offers {@code X25519MLKEM768} even if the JVM's
- *     configuration excludes it. Building a client in this mode fails if the JDK does not implement
- *     {@code X25519MLKEM768}.</li>
- *     <li>{@link TlsKeyExchangeMode#CLASSICAL} removes the hybrid groups from the JVM's configured named groups, so
- *     the ClientHello neither advertises them nor carries their key shares. Handshakes with servers that only accept
- *     a hybrid group fail.</li>
- * </ul>
- * <p>
- * Clients never fall back from one mode to another automatically. TLS 1.3 authenticates the whole handshake
- * transcript, so an attacker cannot downgrade a {@link TlsKeyExchangeMode#PREFER_PQ} connection to classical key
- * exchange with a server that supports a hybrid group.
  * <p>
  * Because assigning named groups to an {@link SSLParameters} is only supported on JDK 20 and above, this
- * implementation uses reflection. On JDK 19 or below, which predate the hybrid groups,
+ * implementation uses reflection. On JDK 19 or below, which predate the post-quantum groups,
  * {@link TlsKeyExchangeMode#PREFER_PQ} and {@link TlsKeyExchangeMode#CLASSICAL} leave the JVM's named groups
- * unchanged, and {@link TlsKeyExchangeMode#STRICT_PQ} cannot be used. The same applies to TLS providers whose
- * {@link SSLParameters} do not report the named groups they use.
+ * unchanged, and {@link TlsKeyExchangeMode#STRICT_PQ} fails closed.
  */
 public final class TlsKeyExchangeModes {
 
@@ -93,10 +74,20 @@ public final class TlsKeyExchangeModes {
     @VisibleForTesting
     static final String X25519 = "x25519";
 
-    /** The hybrid post-quantum named groups added by JEP 527. */
+    /** Approved post-quantum TLS 1.3 named groups (hybrid and pure ML-KEM), in preference order. */
     @VisibleForTesting
-    static final ImmutableList<String> HYBRID_PQ_NAMED_GROUPS =
-            ImmutableList.of(X25519MLKEM768, "SecP256r1MLKEM768", "SecP384r1MLKEM1024");
+    static final ImmutableList<String> PQ_NAMED_GROUPS =
+            ImmutableList.of(X25519MLKEM768, "SecP384r1MLKEM1024", "SecP256r1MLKEM768", "MLKEM1024", "MLKEM768");
+
+    /** Approved classical TLS named groups, in preference order. */
+    @VisibleForTesting
+    static final ImmutableList<String> CLASSICAL_NAMED_GROUPS = ImmutableList.of(X25519, "secp384r1", "secp256r1");
+
+    @VisibleForTesting
+    static final ImmutableList<String> PREFER_PQ_NAMED_GROUPS = ImmutableList.<String>builder()
+            .addAll(PQ_NAMED_GROUPS)
+            .addAll(CLASSICAL_NAMED_GROUPS)
+            .build();
 
     /**
      * The mode used by clients whose {@link ClientConfiguration#tlsKeyExchangeMode()} is absent. This is the only
@@ -119,7 +110,7 @@ public final class TlsKeyExchangeModes {
 
     /**
      * Returns the TLS protocols to enable in the given mode: {@code supportedProtocols} restricted to TLS 1.3 for
-     * {@link TlsKeyExchangeMode#STRICT_PQ}, since the hybrid groups are only defined for TLS 1.3, and unchanged
+     * {@link TlsKeyExchangeMode#STRICT_PQ}, since post-quantum groups are only defined for TLS 1.3, and unchanged
      * otherwise.
      *
      * @throws com.palantir.logsafe.exceptions.SafeIllegalArgumentException if {@link TlsKeyExchangeMode#STRICT_PQ}
@@ -183,109 +174,32 @@ public final class TlsKeyExchangeModes {
     }
 
     /**
-     * Configures the named groups of {@code sslParameters} for the given mode. The parameters are expected to have
-     * been read from a new client socket or engine, and so to hold the JVM's configured named groups; the caller must
-     * assign them back to the socket or engine before the handshake begins.
+     * Configures the named groups of {@code sslParameters} to the allowlist for the given mode; the caller must
+     * assign the parameters back to the socket or engine before the handshake begins.
      *
      * @throws SSLHandshakeException if {@link TlsKeyExchangeMode#STRICT_PQ} is requested on a runtime that cannot
-     *     set named groups, which {@link #checkSupported} detects when the client is built so is not expected, or if
-     *     {@link TlsKeyExchangeMode#CLASSICAL} is requested but only hybrid groups are configured
+     *     set named groups (JDK 19 or below), which {@link #checkSupported} also detects when the client is built
      */
     public static void apply(SSLParameters sslParameters, TlsKeyExchangeMode mode) throws SSLHandshakeException {
         Preconditions.checkNotNull(sslParameters, "sslParameters is required");
         Preconditions.checkNotNull(mode, "mode is required");
-        switch (mode) {
-            case PREFER_PQ -> applyPreferPq(sslParameters);
-            case STRICT_PQ -> applyStrict(sslParameters);
-            case CLASSICAL -> applyClassical(sslParameters);
-        }
-    }
-
-    private static void applyPreferPq(SSLParameters sslParameters) {
-        String[] namedGroups = SslParametersNamedGroups.getNamedGroups(sslParameters);
-        // Null means the runtime predates JDK 20, or the provider uses defaults we cannot inspect.
-        if (namedGroups == null) {
-            return;
-        }
-        String[] preferred = preferPqNamedGroups(namedGroups);
-        if (!Arrays.equals(preferred, namedGroups)) {
-            SslParametersNamedGroups.setNamedGroups(sslParameters, preferred);
-        }
-    }
-
-    /**
-     * Returns {@code X25519MLKEM768} and {@code x25519}, followed by the remaining {@code namedGroups} in their
-     * original order. Both groups are added even if absent from {@code namedGroups}: JSSE ignores named groups the
-     * JDK does not implement, so on JDKs without JEP 527 {@code X25519MLKEM768} has no effect.
-     */
-    @VisibleForTesting
-    static String[] preferPqNamedGroups(String[] namedGroups) {
-        return Stream.concat(
-                        Stream.of(X25519MLKEM768, X25519),
-                        Arrays.stream(namedGroups)
-                                .filter(group ->
-                                        !group.equalsIgnoreCase(X25519MLKEM768) && !group.equalsIgnoreCase(X25519)))
-                .toArray(String[]::new);
-    }
-
-    private static void applyStrict(SSLParameters sslParameters) throws SSLHandshakeException {
         if (!SslParametersNamedGroups.canSetNamedGroups()) {
-            // Thrown before the handshake begins, so nothing is sent to the server.
-            throw new SSLHandshakeException(
-                    "TLS key exchange mode STRICT_PQ requires JDK 20 or later to configure TLS named groups");
-        }
-        String[] namedGroups = SslParametersNamedGroups.getNamedGroups(sslParameters);
-        String[] strictGroups = strictPqNamedGroups(namedGroups == null ? new String[0] : namedGroups);
-        if (!Arrays.equals(strictGroups, namedGroups)) {
-            SslParametersNamedGroups.setNamedGroups(sslParameters, strictGroups);
-        }
-    }
-
-    /**
-     * Returns {@code X25519MLKEM768}, followed by the other hybrid post-quantum groups in {@code namedGroups} in their
-     * original order. {@code X25519MLKEM768} is added even if absent from {@code namedGroups}.
-     */
-    @VisibleForTesting
-    static String[] strictPqNamedGroups(String[] namedGroups) {
-        return Stream.concat(
-                        Stream.of(X25519MLKEM768),
-                        Arrays.stream(namedGroups)
-                                .filter(TlsKeyExchangeModes::isHybridGroup)
-                                .filter(group -> !group.equalsIgnoreCase(X25519MLKEM768)))
-                .toArray(String[]::new);
-    }
-
-    private static void applyClassical(SSLParameters sslParameters) throws SSLHandshakeException {
-        String[] namedGroups = SslParametersNamedGroups.getNamedGroups(sslParameters);
-        // Null means the runtime predates JDK 20, or the provider uses defaults we cannot inspect.
-        if (namedGroups == null) {
+            if (mode == TlsKeyExchangeMode.STRICT_PQ) {
+                // Thrown before the handshake begins, so nothing is sent to the server.
+                throw new SSLHandshakeException(
+                        "TLS key exchange mode STRICT_PQ requires JDK 20 or later to configure TLS named groups");
+            }
             return;
         }
-        String[] classicalGroups = classicalNamedGroups(namedGroups);
-        if (classicalGroups.length == 0) {
-            // Thrown before the handshake begins, so nothing is sent to the server.
-            throw new SSLHandshakeException("TLS key exchange mode CLASSICAL requires a classical named group, but"
-                    + " only hybrid post-quantum groups are enabled");
-        }
-        if (classicalGroups.length != namedGroups.length) {
-            SslParametersNamedGroups.setNamedGroups(sslParameters, classicalGroups);
-        }
-    }
-
-    /** Returns {@code namedGroups} without the hybrid post-quantum groups, keeping the order of the others. */
-    @VisibleForTesting
-    static String[] classicalNamedGroups(String[] namedGroups) {
-        return Arrays.stream(namedGroups).filter(group -> !isHybridGroup(group)).toArray(String[]::new);
+        SslParametersNamedGroups.setNamedGroups(sslParameters, namedGroups(mode));
     }
 
     @VisibleForTesting
-    static boolean isHybridGroup(String namedGroup) {
-        // JSSE matches named group names case-insensitively.
-        for (String hybridGroup : HYBRID_PQ_NAMED_GROUPS) {
-            if (hybridGroup.equalsIgnoreCase(namedGroup)) {
-                return true;
-            }
-        }
-        return false;
+    static String[] namedGroups(TlsKeyExchangeMode mode) {
+        return switch (mode) {
+            case PREFER_PQ -> PREFER_PQ_NAMED_GROUPS.toArray(new String[0]);
+            case STRICT_PQ -> PQ_NAMED_GROUPS.toArray(new String[0]);
+            case CLASSICAL -> CLASSICAL_NAMED_GROUPS.toArray(new String[0]);
+        };
     }
 }
