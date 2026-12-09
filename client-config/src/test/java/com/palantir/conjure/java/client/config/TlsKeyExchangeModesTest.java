@@ -84,7 +84,7 @@ final class TlsKeyExchangeModesTest {
     void apply_preferPq_putsHybridThenX25519First() throws SSLHandshakeException {
         SSLParameters parameters = parametersWithNamedGroups("secp256r1", "x25519");
         TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.PREFER_PQ);
-        assertThat(TlsKeyExchangeModes.getNamedGroups(parameters)).containsExactly(HYBRID, "x25519", "secp256r1");
+        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).containsExactly(HYBRID, "x25519", "secp256r1");
     }
 
     @Test
@@ -92,14 +92,14 @@ final class TlsKeyExchangeModesTest {
         // Doesn't require JDK 20+: a new SSLParameters has no named groups, and older runtimes also report null.
         SSLParameters parameters = new SSLParameters();
         TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.PREFER_PQ);
-        assertThat(TlsKeyExchangeModes.getNamedGroups(parameters)).isNull();
+        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).isNull();
     }
 
     @Test
     void apply_classical_removesHybridGroups() throws SSLHandshakeException {
         SSLParameters parameters = parametersWithNamedGroups(HYBRID, "x25519", "secp256r1");
         TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.CLASSICAL);
-        assertThat(TlsKeyExchangeModes.getNamedGroups(parameters)).containsExactly("x25519", "secp256r1");
+        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).containsExactly("x25519", "secp256r1");
     }
 
     @Test
@@ -114,7 +114,7 @@ final class TlsKeyExchangeModesTest {
     void apply_classical_leavesUnsetNamedGroupsUnset() throws SSLHandshakeException {
         SSLParameters parameters = new SSLParameters();
         TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.CLASSICAL);
-        assertThat(TlsKeyExchangeModes.getNamedGroups(parameters)).isNull();
+        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).isNull();
     }
 
     @Test
@@ -136,14 +136,14 @@ final class TlsKeyExchangeModesTest {
         SSLParameters parameters =
                 parametersWithNamedGroups("x25519", "secp256r1mlkem768", "secp256r1", HYBRID, "ffdhe2048");
         TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.STRICT_PQ);
-        assertThat(TlsKeyExchangeModes.getNamedGroups(parameters)).containsExactly(HYBRID, "secp256r1mlkem768");
+        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).containsExactly(HYBRID, "secp256r1mlkem768");
     }
 
     @Test
     void apply_strictPq_addsHybridGroupWhenJvmExcludesIt() throws SSLHandshakeException {
         SSLParameters parameters = parametersWithNamedGroups("x25519", "secp256r1");
         TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.STRICT_PQ);
-        assertThat(TlsKeyExchangeModes.getNamedGroups(parameters)).containsExactly(HYBRID);
+        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).containsExactly(HYBRID);
     }
 
     @Test
@@ -151,7 +151,7 @@ final class TlsKeyExchangeModesTest {
         assumeNamedGroupsSupported();
         SSLParameters parameters = new SSLParameters();
         TlsKeyExchangeModes.apply(parameters, TlsKeyExchangeMode.STRICT_PQ);
-        assertThat(TlsKeyExchangeModes.getNamedGroups(parameters)).containsExactly(HYBRID);
+        assertThat(SslParametersNamedGroups.getNamedGroups(parameters)).containsExactly(HYBRID);
     }
 
     @Test
@@ -223,7 +223,7 @@ final class TlsKeyExchangeModesTest {
     /** Skips the current test on runtimes without {@code SSLParameters#getNamedGroups}, which was added in JDK 20. */
     private static void assumeNamedGroupsSupported() {
         try {
-            assumeThat(TlsKeyExchangeModes.getNamedGroups(
+            assumeThat(SslParametersNamedGroups.getNamedGroups(
                             SSLContext.getDefault().createSSLEngine().getSSLParameters()))
                     .isNotNull();
         } catch (NoSuchAlgorithmException e) {
@@ -234,7 +234,7 @@ final class TlsKeyExchangeModesTest {
     private static SSLParameters parametersWithNamedGroups(String... namedGroups) {
         assumeNamedGroupsSupported();
         SSLParameters parameters = new SSLParameters();
-        TlsKeyExchangeModes.setNamedGroups(parameters, namedGroups);
+        SslParametersNamedGroups.setNamedGroups(parameters, namedGroups);
         return parameters;
     }
 }

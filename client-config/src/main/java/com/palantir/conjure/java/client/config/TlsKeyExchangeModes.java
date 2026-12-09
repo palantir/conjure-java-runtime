@@ -24,13 +24,9 @@ import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.exceptions.SafeIllegalStateException;
 import com.palantir.logsafe.logger.SafeLogger;
 import com.palantir.logsafe.logger.SafeLoggerFactory;
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
-import javax.annotation.Nullable;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLParameters;
 
@@ -113,15 +109,6 @@ public final class TlsKeyExchangeModes {
 
     // Only log the lack of post-quantum support once, rather than for every client.
     private static final AtomicBoolean LOGGED_PREFER_PQ_UNAVAILABLE = new AtomicBoolean();
-
-    // SSLParameters#getNamedGroups and #setNamedGroups were added in JDK 20, but we compile against release 17.
-    @Nullable
-    private static final MethodHandle GET_NAMED_GROUPS =
-            findSslParametersMethod("getNamedGroups", MethodType.methodType(String[].class));
-
-    @Nullable
-    private static final MethodHandle SET_NAMED_GROUPS =
-            findSslParametersMethod("setNamedGroups", MethodType.methodType(void.class, String[].class));
 
     private TlsKeyExchangeModes() {}
 
@@ -215,14 +202,14 @@ public final class TlsKeyExchangeModes {
     }
 
     private static void applyPreferPq(SSLParameters sslParameters) {
-        String[] namedGroups = getNamedGroups(sslParameters);
+        String[] namedGroups = SslParametersNamedGroups.getNamedGroups(sslParameters);
         // Null means the runtime predates JDK 20, or the provider uses defaults we cannot inspect.
         if (namedGroups == null) {
             return;
         }
         String[] preferred = preferPqNamedGroups(namedGroups);
         if (!Arrays.equals(preferred, namedGroups)) {
-            setNamedGroups(sslParameters, preferred);
+            SslParametersNamedGroups.setNamedGroups(sslParameters, preferred);
         }
     }
 
@@ -242,15 +229,15 @@ public final class TlsKeyExchangeModes {
     }
 
     private static void applyStrict(SSLParameters sslParameters) throws SSLHandshakeException {
-        if (SET_NAMED_GROUPS == null) {
+        if (!SslParametersNamedGroups.canSetNamedGroups()) {
             // Thrown before the handshake begins, so nothing is sent to the server.
             throw new SSLHandshakeException(
                     "TLS key exchange mode STRICT_PQ requires JDK 20 or later to configure TLS named groups");
         }
-        String[] namedGroups = getNamedGroups(sslParameters);
+        String[] namedGroups = SslParametersNamedGroups.getNamedGroups(sslParameters);
         String[] strictGroups = strictPqNamedGroups(namedGroups == null ? new String[0] : namedGroups);
         if (!Arrays.equals(strictGroups, namedGroups)) {
-            setNamedGroups(sslParameters, strictGroups);
+            SslParametersNamedGroups.setNamedGroups(sslParameters, strictGroups);
         }
     }
 
@@ -269,7 +256,7 @@ public final class TlsKeyExchangeModes {
     }
 
     private static void applyClassical(SSLParameters sslParameters) throws SSLHandshakeException {
-        String[] namedGroups = getNamedGroups(sslParameters);
+        String[] namedGroups = SslParametersNamedGroups.getNamedGroups(sslParameters);
         // Null means the runtime predates JDK 20, or the provider uses defaults we cannot inspect.
         if (namedGroups == null) {
             return;
@@ -281,7 +268,7 @@ public final class TlsKeyExchangeModes {
                     + " only hybrid post-quantum groups are enabled");
         }
         if (classicalGroups.length != namedGroups.length) {
-            setNamedGroups(sslParameters, classicalGroups);
+            SslParametersNamedGroups.setNamedGroups(sslParameters, classicalGroups);
         }
     }
 
@@ -300,53 +287,5 @@ public final class TlsKeyExchangeModes {
             }
         }
         return false;
-    }
-
-    static boolean canSetNamedGroups() {
-        return SET_NAMED_GROUPS != null;
-    }
-
-    /** Invokes {@code SSLParameters#getNamedGroups}, returning null if the runtime does not support it. */
-    @Nullable
-    @VisibleForTesting
-    static String[] getNamedGroups(SSLParameters sslParameters) {
-        if (GET_NAMED_GROUPS == null) {
-            return null;
-        }
-        try {
-            return (String[]) GET_NAMED_GROUPS.invokeExact(sslParameters);
-        } catch (RuntimeException | Error e) {
-            throw e;
-        } catch (Throwable t) {
-            // getNamedGroups does not declare checked exceptions.
-            throw new SafeIllegalStateException("Failed to read TLS named groups", t);
-        }
-    }
-
-    /** Invokes {@code SSLParameters#setNamedGroups}. Only call when {@link #getNamedGroups} returned non-null. */
-    @VisibleForTesting
-    static void setNamedGroups(SSLParameters sslParameters, String[] namedGroups) {
-        Preconditions.checkState(SET_NAMED_GROUPS != null, "SSLParameters#setNamedGroups is unavailable");
-        try {
-            SET_NAMED_GROUPS.invokeExact(sslParameters, namedGroups);
-        } catch (RuntimeException | Error e) {
-            throw e;
-        } catch (Throwable t) {
-            // setNamedGroups does not declare checked exceptions.
-            throw new SafeIllegalStateException("Failed to configure TLS named groups", t);
-        }
-    }
-
-    @Nullable
-    private static MethodHandle findSslParametersMethod(String name, MethodType type) {
-        try {
-            return MethodHandles.publicLookup().findVirtual(SSLParameters.class, name, type);
-        } catch (NoSuchMethodException | IllegalAccessException e) {
-            log.debug(
-                    "SSLParameters method is unavailable, TLS named groups will not be modified",
-                    SafeArg.of("method", name),
-                    e);
-            return null;
-        }
     }
 }

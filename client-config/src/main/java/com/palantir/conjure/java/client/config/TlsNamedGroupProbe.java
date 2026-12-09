@@ -18,6 +18,7 @@ package com.palantir.conjure.java.client.config;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Suppliers;
+import com.palantir.logsafe.Safe;
 import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.logger.SafeLogger;
 import com.palantir.logsafe.logger.SafeLoggerFactory;
@@ -50,12 +51,14 @@ final class TlsNamedGroupProbe {
     private static final int CLIENT_HELLO_HANDSHAKE_TYPE = 1;
     private static final int SUPPORTED_GROUPS_EXTENSION = 10;
 
+    private static final String X25519MLKEM768 = "X25519MLKEM768";
+
     @VisibleForTesting
     static final int X25519MLKEM768_ID = 0x11EC;
 
     // Whether the JDK implements X25519MLKEM768 does not change, so is only determined once.
     private static final Supplier<Boolean> SUPPORTS_X25519MLKEM768 =
-            Suppliers.memoize(() -> isSupported(TlsKeyExchangeModes.X25519MLKEM768, X25519MLKEM768_ID));
+            Suppliers.memoize(() -> isSupported(X25519MLKEM768, X25519MLKEM768_ID));
 
     private TlsNamedGroupProbe() {}
 
@@ -68,8 +71,8 @@ final class TlsNamedGroupProbe {
      * {@code ianaGroupId}) when configured as the sole named group on an {@link SSLEngine}.
      */
     @VisibleForTesting
-    static boolean isSupported(String groupName, int ianaGroupId) {
-        if (!TlsKeyExchangeModes.canSetNamedGroups()) {
+    static boolean isSupported(@Safe String groupName, int ianaGroupId) {
+        if (!SslParametersNamedGroups.canSetNamedGroups()) {
             return false;
         }
         try {
@@ -80,7 +83,7 @@ final class TlsNamedGroupProbe {
             engine.setUseClientMode(true);
             SSLParameters parameters = engine.getSSLParameters();
             parameters.setProtocols(new String[] {TLS_V1_3});
-            TlsKeyExchangeModes.setNamedGroups(parameters, new String[] {groupName});
+            SslParametersNamedGroups.setNamedGroups(parameters, new String[] {groupName});
             engine.setSSLParameters(parameters);
             ByteBuffer clientHello = ByteBuffer.allocate(engine.getSession().getPacketBufferSize());
             engine.wrap(ByteBuffer.allocate(0), clientHello);

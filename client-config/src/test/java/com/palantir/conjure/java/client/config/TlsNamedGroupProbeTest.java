@@ -33,7 +33,7 @@ final class TlsNamedGroupProbeTest {
     @Test
     void isX25519MlKem768Supported_matchesJvmDefaults() throws NoSuchAlgorithmException {
         String[] defaults =
-                TlsKeyExchangeModes.getNamedGroups(SSLContext.getDefault().getDefaultSSLParameters());
+                SslParametersNamedGroups.getNamedGroups(SSLContext.getDefault().getDefaultSSLParameters());
         boolean enabledByDefault = defaults != null
                 && Arrays.stream(defaults)
                         .anyMatch(group -> group.equalsIgnoreCase(TlsKeyExchangeModes.X25519MLKEM768));
@@ -42,7 +42,7 @@ final class TlsNamedGroupProbeTest {
 
     @Test
     void isSupported_x25519SupportedOnJdk20Plus() {
-        assumeThat(TlsKeyExchangeModes.canSetNamedGroups()).isTrue();
+        assumeThat(SslParametersNamedGroups.canSetNamedGroups()).isTrue();
         assertThat(TlsNamedGroupProbe.isSupported(TlsKeyExchangeModes.X25519, X25519_ID))
                 .isTrue();
     }
