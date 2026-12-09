@@ -48,7 +48,6 @@ allprojects {
     group 'com.palantir.conjure.java.runtime'
 
     repositories {
-        mavenLocal()
         mavenCentral() { metadataSources { mavenPom(); ignoreGradleMetadataRedirection() } }
     }
 }
