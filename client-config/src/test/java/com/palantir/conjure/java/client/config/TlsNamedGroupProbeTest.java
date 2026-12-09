@@ -18,12 +18,24 @@ package com.palantir.conjure.java.client.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assumptions.assumeThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.nio.ByteBuffer;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLEngineResult;
+import javax.net.ssl.SSLEngineResult.HandshakeStatus;
+import javax.net.ssl.SSLEngineResult.Status;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLSession;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 final class TlsNamedGroupProbeTest {
 
@@ -65,5 +77,35 @@ final class TlsNamedGroupProbeTest {
         assertThat(TlsNamedGroupProbe.offersNamedGroup(
                         ByteBuffer.wrap(new byte[] {21, 3, 3, 0, 2, 2, 40}), TlsNamedGroupProbe.X25519MLKEM768_ID))
                 .isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = Status.class,
+            names = {"BUFFER_OVERFLOW", "BUFFER_UNDERFLOW", "CLOSED"})
+    void clientHelloOffersNamedGroup_falseWhenWrapFails(Status status) throws SSLException {
+        SSLEngine engine = engineReturning(new SSLEngineResult(status, HandshakeStatus.NEED_WRAP, 0, 0));
+        assertThat(TlsNamedGroupProbe.clientHelloOffersNamedGroup(
+                        engine, TlsKeyExchangeModes.X25519MLKEM768, TlsNamedGroupProbe.X25519MLKEM768_ID))
+                .isFalse();
+        verify(engine).closeOutbound();
+    }
+
+    @Test
+    void clientHelloOffersNamedGroup_falseWhenWrapProducesNothing() throws SSLException {
+        SSLEngine engine = engineReturning(new SSLEngineResult(Status.OK, HandshakeStatus.NEED_TASK, 0, 0));
+        assertThat(TlsNamedGroupProbe.clientHelloOffersNamedGroup(
+                        engine, TlsKeyExchangeModes.X25519MLKEM768, TlsNamedGroupProbe.X25519MLKEM768_ID))
+                .isFalse();
+        verify(engine).closeOutbound();
+    }
+
+    private static SSLEngine engineReturning(SSLEngineResult result) throws SSLException {
+        SSLSession session = mock(SSLSession.class);
+        when(session.getPacketBufferSize()).thenReturn(16709);
+        SSLEngine engine = mock(SSLEngine.class);
+        when(engine.getSession()).thenReturn(session);
+        when(engine.wrap(any(ByteBuffer.class), any(ByteBuffer.class))).thenReturn(result);
+        return engine;
     }
 }

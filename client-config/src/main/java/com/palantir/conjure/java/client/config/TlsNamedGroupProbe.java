@@ -29,6 +29,8 @@ import java.security.GeneralSecurityException;
 import java.util.function.Supplier;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLEngineResult;
+import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.TrustManager;
 
@@ -88,17 +90,43 @@ final class TlsNamedGroupProbe {
             parameters.setProtocols(new String[] {TLS_V1_3});
             SslParametersNamedGroups.setNamedGroups(parameters, new String[] {groupName});
             engine.setSSLParameters(parameters);
-            ByteBuffer clientHello = ByteBuffer.allocate(engine.getSession().getPacketBufferSize());
-            engine.wrap(ByteBuffer.allocate(0), clientHello);
-            engine.closeOutbound();
-            clientHello.flip();
-            return offersNamedGroup(clientHello, ianaGroupId);
+            return clientHelloOffersNamedGroup(engine, groupName, ianaGroupId);
         } catch (GeneralSecurityException | IOException | RuntimeException e) {
             log.warn(
                     "Unable to determine whether the JDK implements the TLS named group",
                     SafeArg.of("namedGroup", groupName),
                     e);
             return false;
+        }
+    }
+
+    /**
+     * Returns true if the ClientHello that {@code engine}, a client-mode engine whose handshake has not begun,
+     * produces lists {@code ianaGroupId}. Returns false, logging a warning, if the engine doesn't produce a
+     * ClientHello. The engine is closed afterwards.
+     */
+    @VisibleForTesting
+    static boolean clientHelloOffersNamedGroup(SSLEngine engine, @Safe String groupName, int ianaGroupId)
+            throws SSLException {
+        try {
+            // A packet buffer holds the largest possible TLS record, so a single wrap produces the whole ClientHello.
+            ByteBuffer clientHello = ByteBuffer.allocate(engine.getSession().getPacketBufferSize());
+            SSLEngineResult result = engine.wrap(ByteBuffer.allocate(0), clientHello);
+            if (result.getStatus() != SSLEngineResult.Status.OK || result.bytesProduced() == 0) {
+                // Not expected from the JDK's provider. BUFFER_OVERFLOW or CLOSED leave no ClientHello to inspect.
+                log.warn(
+                        "Unable to determine whether the JDK implements the TLS named group, because the TLS"
+                                + " provider did not produce a ClientHello",
+                        SafeArg.of("namedGroup", groupName),
+                        SafeArg.of("status", result.getStatus()),
+                        SafeArg.of("handshakeStatus", result.getHandshakeStatus()),
+                        SafeArg.of("bytesProduced", result.bytesProduced()));
+                return false;
+            }
+            clientHello.flip();
+            return offersNamedGroup(clientHello, ianaGroupId);
+        } finally {
+            engine.closeOutbound();
         }
     }
 
