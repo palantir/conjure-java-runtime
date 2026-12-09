@@ -134,7 +134,7 @@ acceptedBreaks:
     - code: "java.method.addedToInterface"
       new: "method java.util.Optional<java.time.Duration> com.palantir.conjure.java.client.config.ClientConfiguration::queueTimeout()"
       justification: "Adding support for Dialogue queue timeouts"
-  "8.52.0":
+  "8.53.0":
     com.palantir.conjure.java.runtime:client-config:
     - code: "java.method.addedToInterface"
       new: "method java.util.Optional<com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode>\
