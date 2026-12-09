@@ -20,6 +20,7 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 import com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode;
 import com.palantir.logsafe.Preconditions;
+import com.palantir.logsafe.Safe;
 import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.exceptions.SafeIllegalStateException;
 import com.palantir.logsafe.logger.SafeLogger;
@@ -142,12 +143,12 @@ public final class TlsKeyExchangeModes {
      * @param clientName identifies the client being built in exception and log messages, and must be safe to log
      * @throws SafeIllegalStateException if the mode cannot be used on this JDK
      */
-    public static void checkSupported(TlsKeyExchangeMode mode, String clientName) {
+    public static void checkSupported(TlsKeyExchangeMode mode, @Safe String clientName) {
         checkSupported(mode, clientName, TlsNamedGroupProbe.isX25519MlKem768Supported());
     }
 
     @VisibleForTesting
-    static void checkSupported(TlsKeyExchangeMode mode, String clientName, boolean jdkSupportsX25519MlKem768) {
+    static void checkSupported(TlsKeyExchangeMode mode, @Safe String clientName, boolean jdkSupportsX25519MlKem768) {
         Preconditions.checkNotNull(mode, "mode is required");
         if (jdkSupportsX25519MlKem768) {
             return;
