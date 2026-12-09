@@ -73,7 +73,10 @@ final class TlsKeyExchangeTest extends TestBase {
     // IANA TLS Supported Groups registry values.
     private static final int X25519_ID = 0x001D;
     private static final int SECP256R1_ID = 0x0017;
+    private static final int SECP384R1_ID = 0x0018;
+    private static final int SECP256R1MLKEM768_ID = 0x11EB;
     private static final int X25519MLKEM768_ID = 0x11EC;
+    private static final int SECP384R1MLKEM1024_ID = 0x11ED;
 
     private static final int TLS_V1_3_ID = 0x0304;
 
@@ -116,7 +119,7 @@ final class TlsKeyExchangeTest extends TestBase {
     }
 
     @Test
-    void socketFactory_classical_removesHybridGroup() throws IOException {
+    void socketFactory_classical_setsClassicalAllowlist() throws IOException {
         assumeNamedGroupsSupported();
         // Simulates a JVM whose defaults prefer the hybrid group. JSSE accepts names it doesn't recognize here, so
         // this works on JDKs that predate JEP 527.
@@ -126,43 +129,22 @@ final class TlsKeyExchangeTest extends TestBase {
         SSLSocketFactory factory =
                 new TlsKeyExchangeSslSocketFactory(jvmConfiguredFactory, TlsKeyExchangeMode.CLASSICAL);
         try (SSLSocket socket = (SSLSocket) factory.createSocket()) {
-            assertThat(getNamedGroups(socket.getSSLParameters())).containsExactly("x25519", "secp256r1");
+            assertThat(getNamedGroups(socket.getSSLParameters())).containsExactly("x25519", "secp384r1", "secp256r1");
         }
     }
 
     @Test
-    void socketFactory_closesSocketWhenModeCannotBeApplied() throws IOException {
-        assumeNamedGroupsSupported();
-        SSLSocketFactory jvmConfiguredFactory = new NamedGroupsSocketFactory(
-                SslSocketFactories.createSslSocketFactory(SERVER_SSL_CONFIG), new String[] {HYBRID});
-        List<Socket> created = new ArrayList<>();
-        SSLSocketFactory recordingFactory = new ForwardingSslSocketFactory() {
-            @Override
-            SSLSocketFactory getDelegate() {
-                return jvmConfiguredFactory;
-            }
-
-            @Override
-            Socket wrap(Socket socket) {
-                created.add(socket);
-                return socket;
-            }
-        };
-        SSLSocketFactory factory = new TlsKeyExchangeSslSocketFactory(recordingFactory, TlsKeyExchangeMode.CLASSICAL);
-        assertThatThrownBy(factory::createSocket)
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("CLASSICAL");
-        assertThat(created)
-                .singleElement()
-                .satisfies(socket -> assertThat(socket.isClosed()).isTrue());
-    }
-
-    @Test
-    void clientHello_default_preferPq_sendsHybridAndClassicalKeyShares() throws Exception {
+    void clientHello_default_preferPq_sendsPqBeforeClassicalWithDualKeyShares() throws Exception {
         assumeHybridGroupEnabledByDefault();
         Map<Integer, ByteBuffer> extensions = captureClientHelloExtensions(Optional.empty());
         assertThat(supportedGroups(extensions.get(SUPPORTED_GROUPS_EXTENSION)))
-                .startsWith(X25519MLKEM768_ID, X25519_ID);
+                .containsExactly(
+                        X25519MLKEM768_ID,
+                        SECP384R1MLKEM1024_ID,
+                        SECP256R1MLKEM768_ID,
+                        X25519_ID,
+                        SECP384R1_ID,
+                        SECP256R1_ID);
         assertThat(keyShareGroups(extensions.get(KEY_SHARE_EXTENSION))).containsExactly(X25519MLKEM768_ID, X25519_ID);
         assertThat(supportedVersions(extensions.get(SUPPORTED_VERSIONS_EXTENSION)))
                 .contains(TLS_V1_3_ID)
@@ -170,23 +152,23 @@ final class TlsKeyExchangeTest extends TestBase {
     }
 
     @Test
-    void clientHello_strictPq_offersOnlyHybridGroupAndTls13() throws Exception {
+    void clientHello_strictPq_offersOnlyPqGroupsAndTls13() throws Exception {
         assumeHybridGroupEnabledByDefault();
         Map<Integer, ByteBuffer> extensions = captureClientHelloExtensions(Optional.of(TlsKeyExchangeMode.STRICT_PQ));
-        assertThat(supportedGroups(extensions.get(SUPPORTED_GROUPS_EXTENSION))).containsExactly(X25519MLKEM768_ID);
+        assertThat(supportedGroups(extensions.get(SUPPORTED_GROUPS_EXTENSION)))
+                .containsExactly(X25519MLKEM768_ID, SECP384R1MLKEM1024_ID, SECP256R1MLKEM768_ID);
         assertThat(keyShareGroups(extensions.get(KEY_SHARE_EXTENSION))).containsExactly(X25519MLKEM768_ID);
         assertThat(supportedVersions(extensions.get(SUPPORTED_VERSIONS_EXTENSION)))
                 .containsExactly(TLS_V1_3_ID);
     }
 
     @Test
-    void clientHello_classical_omitsHybridGroups() throws Exception {
+    void clientHello_classical_offersOnlyClassicalGroups() throws Exception {
         assumeHybridGroupEnabledByDefault();
         Map<Integer, ByteBuffer> extensions = captureClientHelloExtensions(Optional.of(TlsKeyExchangeMode.CLASSICAL));
         assertThat(supportedGroups(extensions.get(SUPPORTED_GROUPS_EXTENSION)))
-                .startsWith(X25519_ID, SECP256R1_ID)
-                .doesNotContain(X25519MLKEM768_ID);
-        assertThat(keyShareGroups(extensions.get(KEY_SHARE_EXTENSION))).containsExactly(X25519_ID, SECP256R1_ID);
+                .containsExactly(X25519_ID, SECP384R1_ID, SECP256R1_ID);
+        assertThat(keyShareGroups(extensions.get(KEY_SHARE_EXTENSION))).containsExactly(X25519_ID, SECP384R1_ID);
     }
 
     @ParameterizedTest
