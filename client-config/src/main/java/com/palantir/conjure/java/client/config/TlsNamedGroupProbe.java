@@ -18,6 +18,7 @@ package com.palantir.conjure.java.client.config;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Suppliers;
+import com.google.common.collect.MapMaker;
 import com.palantir.logsafe.Safe;
 import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.logger.SafeLogger;
@@ -28,6 +29,7 @@ import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
 import java.security.Provider;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentMap;
 import java.util.function.Supplier;
 import javax.annotation.Nullable;
 import javax.net.ssl.SSLContext;
@@ -70,15 +72,21 @@ final class TlsNamedGroupProbe {
     private static final Supplier<Boolean> SUPPORTS_X25519MLKEM768 =
             Suppliers.memoize(() -> isSupported(X25519MLKEM768, X25519MLKEM768_ID, null));
 
+    // Weak keys use identity equality (avoiding Provider's Hashtable#equals) and allow GC of short-lived providers.
+    private static final ConcurrentMap<Provider, Boolean> PROVIDER_SUPPORTS_X25519MLKEM768 =
+            new MapMaker().weakKeys().makeMap();
+
     private static final Supplier<Optional<Class<? extends SSLSocketFactory>>> DEFAULT_SOCKET_FACTORY_CLASS =
             Suppliers.memoize(TlsNamedGroupProbe::probeDefaultSocketFactoryClass);
 
     private TlsNamedGroupProbe() {}
 
     static boolean isX25519MlKem768Supported(@Nullable Provider provider) {
-        return provider == null
-                ? SUPPORTS_X25519MLKEM768.get()
-                : isSupported(X25519MLKEM768, X25519MLKEM768_ID, provider);
+        if (provider == null) {
+            return SUPPORTS_X25519MLKEM768.get();
+        }
+        return PROVIDER_SUPPORTS_X25519MLKEM768.computeIfAbsent(
+                provider, p -> isSupported(X25519MLKEM768, X25519MLKEM768_ID, p));
     }
 
     /**

@@ -27,6 +27,7 @@ import java.nio.ByteBuffer;
 import java.security.NoSuchAlgorithmException;
 import java.security.Provider;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLEngineResult;
@@ -76,9 +77,19 @@ final class TlsNamedGroupProbeTest {
     }
 
     @Test
-    void isSupported_withUnsupportedProvider_returnsFalse() {
-        Provider emptyProvider = new Provider("TestEmptyProvider", "1.0", "Empty provider for testing") {};
+    void isSupported_withUnsupportedProvider_returnsFalseAndMemoizes() {
+        AtomicInteger lookups = new AtomicInteger();
+        Provider emptyProvider = new Provider("TestEmptyProvider", "1.0", "Empty provider for testing") {
+            @Override
+            public synchronized Service getService(String type, String algorithm) {
+                lookups.incrementAndGet();
+                return super.getService(type, algorithm);
+            }
+        };
         assertThat(TlsNamedGroupProbe.isX25519MlKem768Supported(emptyProvider)).isFalse();
+        int afterFirstCall = lookups.get();
+        assertThat(TlsNamedGroupProbe.isX25519MlKem768Supported(emptyProvider)).isFalse();
+        assertThat(lookups.get()).isEqualTo(afterFirstCall);
     }
 
     @Test
