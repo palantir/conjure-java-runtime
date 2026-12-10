@@ -26,12 +26,16 @@ import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
+import java.security.Provider;
+import java.util.Optional;
 import java.util.function.Supplier;
+import javax.annotation.Nullable;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLEngineResult;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
 
 /**
@@ -49,6 +53,7 @@ final class TlsNamedGroupProbe {
 
     private static final SafeLogger log = SafeLoggerFactory.get(TlsNamedGroupProbe.class);
 
+    private static final String TLS = "TLS";
     private static final String TLS_V1_3 = "TLSv1.3";
 
     // IANA TLS registry values.
@@ -63,25 +68,53 @@ final class TlsNamedGroupProbe {
 
     // Whether the JDK implements X25519MLKEM768 does not change, so is only determined once.
     private static final Supplier<Boolean> SUPPORTS_X25519MLKEM768 =
-            Suppliers.memoize(() -> isSupported(X25519MLKEM768, X25519MLKEM768_ID));
+            Suppliers.memoize(() -> isSupported(X25519MLKEM768, X25519MLKEM768_ID, null));
+
+    private static final Supplier<Optional<Class<? extends SSLSocketFactory>>> DEFAULT_SOCKET_FACTORY_CLASS =
+            Suppliers.memoize(TlsNamedGroupProbe::probeDefaultSocketFactoryClass);
 
     private TlsNamedGroupProbe() {}
 
-    static boolean isX25519MlKem768Supported() {
-        return SUPPORTS_X25519MLKEM768.get();
+    static boolean isX25519MlKem768Supported(@Nullable Provider provider) {
+        return provider == null
+                ? SUPPORTS_X25519MLKEM768.get()
+                : isSupported(X25519MLKEM768, X25519MLKEM768_ID, provider);
     }
 
     /**
-     * Returns true if the JDK's default TLS 1.3 provider offers {@code groupName} (with IANA code point
-     * {@code ianaGroupId}) when configured as the sole named group on an {@link SSLEngine}.
+     * Returns true if {@code socketFactory} is an instance of the JVM default TLS provider's {@link SSLSocketFactory}.
+     */
+    static boolean isDefaultProviderSocketFactory(SSLSocketFactory socketFactory) {
+        return DEFAULT_SOCKET_FACTORY_CLASS
+                .get()
+                .map(defaultClass -> defaultClass.equals(socketFactory.getClass()))
+                .orElse(false);
+    }
+
+    private static Optional<Class<? extends SSLSocketFactory>> probeDefaultSocketFactoryClass() {
+        try {
+            SSLContext context = SSLContext.getInstance(TLS);
+            context.init(null, new TrustManager[0], null);
+            return Optional.of(context.getSocketFactory().getClass());
+        } catch (GeneralSecurityException | RuntimeException e) {
+            log.warn("Unable to determine the default TLS provider's SSLSocketFactory class", e);
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Returns true if {@code provider} (or the JVM's default TLS provider when {@code provider} is null) offers
+     * {@code groupName} (with IANA code point {@code ianaGroupId}) when configured as the sole named group on an
+     * {@link SSLEngine}.
      */
     @VisibleForTesting
-    static boolean isSupported(@Safe String groupName, int ianaGroupId) {
+    static boolean isSupported(@Safe String groupName, int ianaGroupId, @Nullable Provider provider) {
         if (!SslParametersNamedGroups.canSetNamedGroups()) {
             return false;
         }
         try {
-            SSLContext context = SSLContext.getInstance(TLS_V1_3);
+            SSLContext context =
+                    provider == null ? SSLContext.getInstance(TLS_V1_3) : SSLContext.getInstance(TLS, provider);
             // No trust managers are needed to generate a ClientHello.
             context.init(null, new TrustManager[0], null);
             SSLEngine engine = context.createSSLEngine();
@@ -93,8 +126,9 @@ final class TlsNamedGroupProbe {
             return clientHelloOffersNamedGroup(engine, groupName, ianaGroupId);
         } catch (GeneralSecurityException | IOException | RuntimeException e) {
             log.warn(
-                    "Unable to determine whether the JDK implements the TLS named group",
+                    "Unable to determine whether the TLS provider implements the TLS named group",
                     SafeArg.of("namedGroup", groupName),
+                    SafeArg.of("securityProvider", provider == null ? "default" : provider.getName()),
                     e);
             return false;
         }

@@ -25,6 +25,7 @@ import static org.mockito.Mockito.when;
 
 import java.nio.ByteBuffer;
 import java.security.NoSuchAlgorithmException;
+import java.security.Provider;
 import java.util.Arrays;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
@@ -33,6 +34,7 @@ import javax.net.ssl.SSLEngineResult.HandshakeStatus;
 import javax.net.ssl.SSLEngineResult.Status;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocketFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -49,19 +51,42 @@ final class TlsNamedGroupProbeTest {
         boolean enabledByDefault = defaults != null
                 && Arrays.stream(defaults)
                         .anyMatch(group -> group.equalsIgnoreCase(TlsKeyExchangeModes.X25519MLKEM768));
-        assertThat(TlsNamedGroupProbe.isX25519MlKem768Supported()).isEqualTo(enabledByDefault);
+        assertThat(TlsNamedGroupProbe.isX25519MlKem768Supported(null)).isEqualTo(enabledByDefault);
+        assertThat(TlsNamedGroupProbe.isX25519MlKem768Supported(
+                        SSLContext.getDefault().getProvider()))
+                .isEqualTo(enabledByDefault);
     }
 
     @Test
-    void isSupported_x25519SupportedOnJdk20Plus() {
+    void isSupported_x25519SupportedOnJdk20Plus() throws NoSuchAlgorithmException {
         assumeThat(SslParametersNamedGroups.canSetNamedGroups()).isTrue();
-        assertThat(TlsNamedGroupProbe.isSupported(TlsKeyExchangeModes.X25519, X25519_ID))
+        assertThat(TlsNamedGroupProbe.isSupported(TlsKeyExchangeModes.X25519, X25519_ID, null))
+                .isTrue();
+        assertThat(TlsNamedGroupProbe.isSupported(
+                        TlsKeyExchangeModes.X25519,
+                        X25519_ID,
+                        SSLContext.getDefault().getProvider()))
                 .isTrue();
     }
 
     @Test
     void isSupported_unknownGroupReturnsFalse() {
-        assertThat(TlsNamedGroupProbe.isSupported("NonExistentNamedGroup", 0xFFFF))
+        assertThat(TlsNamedGroupProbe.isSupported("NonExistentNamedGroup", 0xFFFF, null))
+                .isFalse();
+    }
+
+    @Test
+    void isSupported_withUnsupportedProvider_returnsFalse() {
+        Provider emptyProvider = new Provider("TestEmptyProvider", "1.0", "Empty provider for testing") {};
+        assertThat(TlsNamedGroupProbe.isX25519MlKem768Supported(emptyProvider)).isFalse();
+    }
+
+    @Test
+    void isDefaultProviderSocketFactory_distinguishesDefaultAndCustom() throws NoSuchAlgorithmException {
+        assertThat(TlsNamedGroupProbe.isDefaultProviderSocketFactory(
+                        SSLContext.getDefault().getSocketFactory()))
+                .isTrue();
+        assertThat(TlsNamedGroupProbe.isDefaultProviderSocketFactory(mock(SSLSocketFactory.class)))
                 .isFalse();
     }
 

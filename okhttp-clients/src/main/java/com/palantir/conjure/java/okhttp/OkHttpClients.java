@@ -210,7 +210,7 @@ public final class OkHttpClients {
             Supplier<BackoffStrategy> backoffStrategyFunction) {
         // Fail before allocating any resources if the configured mode can't be used on this JDK.
         TlsKeyExchangeMode tlsKeyExchangeMode = TlsKeyExchangeModes.mode(config);
-        TlsKeyExchangeModes.checkSupported(tlsKeyExchangeMode, serviceClass.getSimpleName());
+        TlsKeyExchangeModes.checkSupported(tlsKeyExchangeMode, serviceClass.getSimpleName(), config.sslSocketFactory());
 
         boolean enableClientQoS = shouldEnableQos(config.clientQoS());
         ConcurrencyLimiters concurrencyLimiters = new ConcurrencyLimiters(

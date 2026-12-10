@@ -19,6 +19,7 @@ package com.palantir.conjure.java.client.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
+import static org.mockito.Mockito.mock;
 
 import com.google.common.collect.ImmutableList;
 import com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode;
@@ -28,8 +29,12 @@ import com.palantir.conjure.java.config.ssl.SslSocketFactories;
 import com.palantir.logsafe.exceptions.SafeIllegalArgumentException;
 import com.palantir.logsafe.exceptions.SafeIllegalStateException;
 import java.nio.file.Paths;
+import java.security.NoSuchAlgorithmException;
+import java.security.Provider;
+import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocketFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -144,6 +149,39 @@ final class TlsKeyExchangeModesTest {
     @EnumSource(TlsKeyExchangeMode.class)
     void checkSupported_allModes_acceptJdkSupport(TlsKeyExchangeMode mode) {
         TlsKeyExchangeModes.checkSupported(mode, "test", true);
+    }
+
+    @Test
+    void checkSupported_customSocketFactory_skipsDefaultProviderProbe() {
+        SSLSocketFactory customSocketFactory = mock(SSLSocketFactory.class);
+        for (TlsKeyExchangeMode mode : TlsKeyExchangeMode.values()) {
+            TlsKeyExchangeModes.checkSupported(mode, "test", customSocketFactory);
+        }
+    }
+
+    @Test
+    void checkSupported_explicitUnsupportedProvider_throwsForStrictPq() {
+        Provider emptyProvider = new Provider("TestEmptyProvider", "1.0", "Empty provider for testing") {};
+        assertThatThrownBy(
+                        () -> TlsKeyExchangeModes.checkSupported(TlsKeyExchangeMode.STRICT_PQ, "test", emptyProvider))
+                .isInstanceOf(SafeIllegalStateException.class)
+                .hasMessageContaining("STRICT_PQ")
+                .hasMessageContaining("TestEmptyProvider");
+        TlsKeyExchangeModes.checkSupported(TlsKeyExchangeMode.PREFER_PQ, "test", emptyProvider);
+        TlsKeyExchangeModes.checkSupported(TlsKeyExchangeMode.CLASSICAL, "test", emptyProvider);
+    }
+
+    @Test
+    void checkSupported_defaultSocketFactory_probesDefaultProvider() throws NoSuchAlgorithmException {
+        SSLSocketFactory defaultSocketFactory = SSLContext.getDefault().getSocketFactory();
+        if (TlsNamedGroupProbe.isX25519MlKem768Supported(null)) {
+            TlsKeyExchangeModes.checkSupported(TlsKeyExchangeMode.STRICT_PQ, "test", defaultSocketFactory);
+        } else {
+            assertThatThrownBy(() -> TlsKeyExchangeModes.checkSupported(
+                            TlsKeyExchangeMode.STRICT_PQ, "test", defaultSocketFactory))
+                    .isInstanceOf(SafeIllegalStateException.class)
+                    .hasMessageContaining("STRICT_PQ");
+        }
     }
 
     @Test
