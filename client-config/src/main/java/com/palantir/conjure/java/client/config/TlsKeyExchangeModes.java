@@ -191,17 +191,18 @@ public final class TlsKeyExchangeModes {
     }
 
     @VisibleForTesting
-    static void checkSupported(TlsKeyExchangeMode mode, @Safe String clientName, boolean jdkSupportsX25519MlKem768) {
-        checkSupported(mode, clientName, jdkSupportsX25519MlKem768, null);
+    static void checkSupported(
+            TlsKeyExchangeMode mode, @Safe String clientName, boolean providerSupportsX25519MlKem768) {
+        checkSupported(mode, clientName, providerSupportsX25519MlKem768, null);
     }
 
     private static void checkSupported(
             TlsKeyExchangeMode mode,
             @Safe String clientName,
-            boolean supportsX25519MlKem768,
+            boolean providerSupportsX25519MlKem768,
             @Nullable Provider securityProvider) {
         Preconditions.checkNotNull(mode, "mode is required");
-        if (supportsX25519MlKem768) {
+        if (providerSupportsX25519MlKem768) {
             return;
         }
         switch (mode) {
