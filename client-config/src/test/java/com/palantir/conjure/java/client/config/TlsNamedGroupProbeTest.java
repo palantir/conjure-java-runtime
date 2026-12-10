@@ -88,6 +88,9 @@ final class TlsNamedGroupProbeTest {
         };
         assertThat(TlsNamedGroupProbe.isX25519MlKem768Supported(emptyProvider)).isFalse();
         int afterFirstCall = lookups.get();
+        if (SslParametersNamedGroups.canSetNamedGroups()) {
+            assertThat(afterFirstCall).isPositive();
+        }
         assertThat(TlsNamedGroupProbe.isX25519MlKem768Supported(emptyProvider)).isFalse();
         assertThat(lookups.get()).isEqualTo(afterFirstCall);
     }

@@ -41,10 +41,11 @@ import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
 
 /**
- * Probes whether the JVM's default TLS provider actually advertises a given TLS 1.3 named group in a ClientHello.
+ * Probes whether a TLS provider (the JVM's default provider or an explicitly supplied {@link Provider}) actually
+ * advertises a given TLS 1.3 named group in a ClientHello.
  * <p>
- * Note that the "default" TLS provider here refers to whichever provider is in slot one (e.g. {@code security.provider.1});
- * by default, this is SunJSSE, but may be a different implementation.
+ * Note that the "default" TLS provider here refers to whichever provider is in slot one (e.g.
+ * {@code security.provider.1}); by default, this is SunJSSE, but may be a different implementation.
  * <p>
  * JSSE has no {@code getSupportedNamedGroups} API: {@code SSLParameters#getNamedGroups()} is filtered by
  * {@code jdk.tls.namedGroups} and does not reflect {@code jdk.tls.disabledAlgorithms}, while

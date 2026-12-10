@@ -149,6 +149,7 @@ public final class TlsKeyExchangeModes {
      * is requested but the JDK does not implement {@code X25519MLKEM768}, and logs (once per JVM) if
      * {@link TlsKeyExchangeMode#PREFER_PQ} is used on such a JDK.
      *
+     * @param mode the TLS key exchange mode configured for the client
      * @param clientName identifies the client being built in exception and log messages, and must be safe to log
      * @throws SafeIllegalStateException if the mode cannot be used on this JDK
      */
