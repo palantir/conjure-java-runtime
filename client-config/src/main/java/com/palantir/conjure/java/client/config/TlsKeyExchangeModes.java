@@ -18,6 +18,7 @@ package com.palantir.conjure.java.client.config;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.MapMaker;
 import com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode;
 import com.palantir.logsafe.Preconditions;
 import com.palantir.logsafe.Safe;
@@ -27,6 +28,8 @@ import com.palantir.logsafe.logger.SafeLogger;
 import com.palantir.logsafe.logger.SafeLoggerFactory;
 import java.security.Provider;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.annotation.Nullable;
 import javax.net.ssl.SSLHandshakeException;
@@ -107,6 +110,9 @@ public final class TlsKeyExchangeModes {
 
     // Only log the lack of post-quantum support once, rather than for every client.
     private static final AtomicBoolean LOGGED_PREFER_PQ_UNAVAILABLE = new AtomicBoolean();
+
+    private static final Set<Provider> LOGGED_PROVIDER_PREFER_PQ_UNAVAILABLE =
+            Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
 
     private TlsKeyExchangeModes() {}
 
@@ -225,11 +231,11 @@ public final class TlsKeyExchangeModes {
             }
             case PREFER_PQ -> {
                 if (securityProvider != null) {
-                    if (log.isInfoEnabled()) {
+                    if (log.isInfoEnabled() && LOGGED_PROVIDER_PREFER_PQ_UNAVAILABLE.add(securityProvider)) {
                         log.info(
                                 "The configured security provider does not support the post-quantum hybrid named group"
                                         + " X25519MLKEM768, so clients using TLS key exchange mode PREFER_PQ will use"
-                                        + " classical key exchange.",
+                                        + " classical key exchange. This is only logged once per provider.",
                                 SafeArg.of("client", clientName),
                                 SafeArg.of("securityProvider", securityProvider.getName()),
                                 SafeArg.of("javaVersion", Runtime.version().toString()));
