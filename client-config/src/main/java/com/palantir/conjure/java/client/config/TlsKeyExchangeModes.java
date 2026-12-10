@@ -157,7 +157,9 @@ public final class TlsKeyExchangeModes {
      * to avoid false rejections or misleading logs (the mode is still applied via {@link #apply} and enforced at
      * handshake time).
      *
+     * @param mode the TLS key exchange mode configured for the client
      * @param clientName identifies the client being built in exception and log messages, and must be safe to log
+     * @param socketFactory the socket factory used by the client
      * @throws SafeIllegalStateException if {@link TlsKeyExchangeMode#STRICT_PQ} is requested, {@code socketFactory}
      *     belongs to the default provider, and that provider does not implement {@code X25519MLKEM768}
      */
@@ -175,7 +177,9 @@ public final class TlsKeyExchangeModes {
      * Checks, when a client is built, that the given mode can be used with {@code securityProvider}, probing that
      * provider directly rather than the JVM's default TLS provider.
      *
+     * @param mode the TLS key exchange mode configured for the client
      * @param clientName identifies the client being built in exception and log messages, and must be safe to log
+     * @param securityProvider the security provider used to build the client's TLS context
      * @throws SafeIllegalStateException if {@link TlsKeyExchangeMode#STRICT_PQ} is requested and
      *     {@code securityProvider} does not support {@code X25519MLKEM768}
      */
