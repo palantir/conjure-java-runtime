@@ -18,6 +18,7 @@ package com.palantir.conjure.java.client.config;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.MapMaker;
 import com.palantir.conjure.java.api.config.service.TlsKeyExchangeMode;
 import com.palantir.logsafe.Preconditions;
 import com.palantir.logsafe.Safe;
@@ -25,10 +26,15 @@ import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.exceptions.SafeIllegalStateException;
 import com.palantir.logsafe.logger.SafeLogger;
 import com.palantir.logsafe.logger.SafeLoggerFactory;
+import java.security.Provider;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import javax.annotation.Nullable;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocketFactory;
 
 /**
  * Applies a {@link TlsKeyExchangeMode} to the TLS connections made by clients, so that every client implementation
@@ -105,6 +111,9 @@ public final class TlsKeyExchangeModes {
     // Only log the lack of post-quantum support once, rather than for every client.
     private static final AtomicBoolean LOGGED_PREFER_PQ_UNAVAILABLE = new AtomicBoolean();
 
+    private static final Set<Provider> LOGGED_PROVIDER_PREFER_PQ_UNAVAILABLE =
+            Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
+
     private TlsKeyExchangeModes() {}
 
     /** Returns the mode configured for the given client, or the default mode if none is configured. */
@@ -140,21 +149,79 @@ public final class TlsKeyExchangeModes {
      * is requested but the JDK does not implement {@code X25519MLKEM768}, and logs (once per JVM) if
      * {@link TlsKeyExchangeMode#PREFER_PQ} is used on such a JDK.
      *
+     * @param mode the TLS key exchange mode configured for the client
      * @param clientName identifies the client being built in exception and log messages, and must be safe to log
      * @throws SafeIllegalStateException if the mode cannot be used on this JDK
      */
     public static void checkSupported(TlsKeyExchangeMode mode, @Safe String clientName) {
-        checkSupported(mode, clientName, TlsNamedGroupProbe.isX25519MlKem768Supported());
+        checkSupported(mode, clientName, TlsNamedGroupProbe.isX25519MlKem768Supported(null), null);
+    }
+
+    /**
+     * Checks, when a client is built, that the given mode can be used with {@code socketFactory}. If
+     * {@code socketFactory} belongs to the JVM's default TLS provider, probes the default provider; otherwise
+     * ({@code socketFactory} comes from an unregistered provider or custom wrapper), skips the default-provider probe
+     * to avoid false rejections or misleading logs (the mode is still applied via {@link #apply} and enforced at
+     * handshake time).
+     *
+     * @param mode the TLS key exchange mode configured for the client
+     * @param clientName identifies the client being built in exception and log messages, and must be safe to log
+     * @param socketFactory the socket factory used by the client
+     * @throws SafeIllegalStateException if {@link TlsKeyExchangeMode#STRICT_PQ} is requested, {@code socketFactory}
+     *     belongs to the default provider, and that provider does not implement {@code X25519MLKEM768}
+     */
+    public static void checkSupported(
+            TlsKeyExchangeMode mode, @Safe String clientName, SSLSocketFactory socketFactory) {
+        Preconditions.checkNotNull(mode, "mode is required");
+        Preconditions.checkNotNull(socketFactory, "socketFactory is required");
+        if (!TlsNamedGroupProbe.isDefaultProviderSocketFactory(socketFactory)) {
+            return;
+        }
+        checkSupported(mode, clientName, TlsNamedGroupProbe.isX25519MlKem768Supported(null), null);
+    }
+
+    /**
+     * Checks, when a client is built, that the given mode can be used with {@code securityProvider}, probing that
+     * provider directly rather than the JVM's default TLS provider.
+     *
+     * @param mode the TLS key exchange mode configured for the client
+     * @param clientName identifies the client being built in exception and log messages, and must be safe to log
+     * @param securityProvider the security provider used to build the client's TLS context
+     * @throws SafeIllegalStateException if {@link TlsKeyExchangeMode#STRICT_PQ} is requested and
+     *     {@code securityProvider} does not support {@code X25519MLKEM768}
+     */
+    public static void checkSupported(TlsKeyExchangeMode mode, @Safe String clientName, Provider securityProvider) {
+        Preconditions.checkNotNull(mode, "mode is required");
+        Preconditions.checkNotNull(securityProvider, "securityProvider is required");
+        checkSupported(
+                mode, clientName, TlsNamedGroupProbe.isX25519MlKem768Supported(securityProvider), securityProvider);
     }
 
     @VisibleForTesting
-    static void checkSupported(TlsKeyExchangeMode mode, @Safe String clientName, boolean jdkSupportsX25519MlKem768) {
+    static void checkSupported(
+            TlsKeyExchangeMode mode, @Safe String clientName, boolean providerSupportsX25519MlKem768) {
+        checkSupported(mode, clientName, providerSupportsX25519MlKem768, null);
+    }
+
+    private static void checkSupported(
+            TlsKeyExchangeMode mode,
+            @Safe String clientName,
+            boolean providerSupportsX25519MlKem768,
+            @Nullable Provider securityProvider) {
         Preconditions.checkNotNull(mode, "mode is required");
-        if (jdkSupportsX25519MlKem768) {
+        if (providerSupportsX25519MlKem768) {
             return;
         }
         switch (mode) {
-            case STRICT_PQ ->
+            case STRICT_PQ -> {
+                if (securityProvider != null) {
+                    throw new SafeIllegalStateException(
+                            "TLS key exchange mode STRICT_PQ requires the post-quantum hybrid named group"
+                                    + " X25519MLKEM768, which the configured security provider does not support.",
+                            SafeArg.of("client", clientName),
+                            SafeArg.of("securityProvider", securityProvider.getName()),
+                            SafeArg.of("javaVersion", Runtime.version().toString()));
+                }
                 throw new SafeIllegalStateException(
                         "TLS key exchange mode STRICT_PQ requires the post-quantum hybrid named group X25519MLKEM768,"
                             + " which this JDK does not implement. This requires a JDK with JEP 527 (JDK 25 with the"
@@ -162,8 +229,19 @@ public final class TlsKeyExchangeModes {
                             + " jdk.tls.disabledAlgorithms.",
                         SafeArg.of("client", clientName),
                         SafeArg.of("javaVersion", Runtime.version().toString()));
+            }
             case PREFER_PQ -> {
-                if (log.isInfoEnabled() && LOGGED_PREFER_PQ_UNAVAILABLE.compareAndSet(false, true)) {
+                if (securityProvider != null) {
+                    if (log.isInfoEnabled() && LOGGED_PROVIDER_PREFER_PQ_UNAVAILABLE.add(securityProvider)) {
+                        log.info(
+                                "The configured security provider does not support the post-quantum hybrid named group"
+                                        + " X25519MLKEM768, so clients using TLS key exchange mode PREFER_PQ will use"
+                                        + " classical key exchange. This is only logged once per provider.",
+                                SafeArg.of("client", clientName),
+                                SafeArg.of("securityProvider", securityProvider.getName()),
+                                SafeArg.of("javaVersion", Runtime.version().toString()));
+                    }
+                } else if (log.isInfoEnabled() && LOGGED_PREFER_PQ_UNAVAILABLE.compareAndSet(false, true)) {
                     log.info(
                             "This JDK does not implement the post-quantum hybrid named group X25519MLKEM768, so"
                                     + " clients using TLS key exchange mode PREFER_PQ use classical key exchange."
