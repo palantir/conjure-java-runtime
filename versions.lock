@@ -56,17 +56,17 @@ com.palantir.conjure.java.api:ssl-config:2.85.0 (2 constraints: 0918ba87)
 
 com.palantir.deadlines:deadlines:0.32.0 (1 constraints: 670f1786)
 
-com.palantir.dialogue:dialogue-apache-hc5-client:6.63.0 (1 constraints: 4105643b)
+com.palantir.dialogue:dialogue-apache-hc5-client:6.64.0 (1 constraints: 4205673b)
 
-com.palantir.dialogue:dialogue-blocking-channels:6.63.0 (2 constraints: dd23ddb3)
+com.palantir.dialogue:dialogue-blocking-channels:6.64.0 (2 constraints: df2311b4)
 
-com.palantir.dialogue:dialogue-core:6.63.0 (2 constraints: 4319a4ee)
+com.palantir.dialogue:dialogue-core:6.64.0 (2 constraints: 4519e4ee)
 
-com.palantir.dialogue:dialogue-futures:6.63.0 (3 constraints: d4333cbf)
+com.palantir.dialogue:dialogue-futures:6.64.0 (3 constraints: d733cebf)
 
-com.palantir.dialogue:dialogue-serde:6.63.0 (1 constraints: 4105643b)
+com.palantir.dialogue:dialogue-serde:6.64.0 (1 constraints: 4205673b)
 
-com.palantir.dialogue:dialogue-target:6.63.0 (5 constraints: 164d3a62)
+com.palantir.dialogue:dialogue-target:6.64.0 (5 constraints: 1b4d3664)
 
 com.palantir.refreshable:refreshable:2.21.0 (2 constraints: 9d14dfab)
 
