@@ -94,15 +94,15 @@ com.palantir.tracing:tracing-jersey-jakarta:6.44.0 (1 constraints: 40055f3b)
 
 com.palantir.tracing:tracing-okhttp3:6.44.0 (1 constraints: 40055f3b)
 
-com.palantir.tritium:tritium-api:0.146.0 (2 constraints: 971fbcf4)
+com.palantir.tritium:tritium-api:0.147.0 (2 constraints: 991ff1f4)
 
-com.palantir.tritium:tritium-core:0.146.0 (1 constraints: 7310b9b2)
+com.palantir.tritium:tritium-core:0.147.0 (1 constraints: 7410bcb2)
 
-com.palantir.tritium:tritium-ids:0.146.0 (1 constraints: fe0f9aa6)
+com.palantir.tritium:tritium-ids:0.147.0 (1 constraints: fe0f9aa6)
 
-com.palantir.tritium:tritium-metrics:0.146.0 (5 constraints: 6c4ce31e)
+com.palantir.tritium:tritium-metrics:0.147.0 (5 constraints: 6d4cb51f)
 
-com.palantir.tritium:tritium-registry:0.146.0 (6 constraints: 725fbdb5)
+com.palantir.tritium:tritium-registry:0.147.0 (6 constraints: 745fc2b6)
 
 com.squareup.okhttp3:okhttp:4.12.0 (3 constraints: 3b24fdc0)
 
