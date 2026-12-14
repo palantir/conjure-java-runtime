@@ -20,20 +20,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.annotation.JsonTypeName;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.annotation.JsonValue;
+import com.fasterxml.jackson.annotation.JsonView;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JavaType;
+import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import com.fasterxml.jackson.databind.util.StdConverter;
 import com.palantir.conjure.java.lib.Bytes;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -125,13 +131,54 @@ final class AnyJsonValueModuleTest {
 
     @ParameterizedTest
     @MethodSource("formats")
-    void anyGettersAndExplicitSerializersAreUnchanged(ObjectMapper withModule, ObjectMapper plain) throws IOException {
+    void anyGettersAreUnchanged(ObjectMapper withModule, ObjectMapper plain) throws IOException {
         Unknown unknown = new Unknown();
         unknown.put("id", ID);
         unknown.put("float", 0.1f);
         assertThat(write(withModule, Unknown.class, unknown)).isEqualTo(write(plain, Unknown.class, unknown));
-        Explicit explicit = new Explicit(ID);
-        assertThat(write(withModule, Explicit.class, explicit)).isEqualTo(write(plain, Explicit.class, explicit));
+    }
+
+    @ParameterizedTest
+    @MethodSource("formats")
+    void propertyAnnotationsStillApply(ObjectMapper withModule, ObjectMapper plain) throws IOException {
+        Map<String, Object> nullValue = new HashMap<>();
+        nullValue.put("absent", null);
+        nullValue.put("id", ID);
+        List<Object> values = List.of(
+                new Explicit(5),
+                new ContentSerializer(Map.of("key", ID)),
+                new KeySerializer(Map.of("key", ID)),
+                new ContentInclusion(nullValue),
+                new StringShape(123),
+                new StringShape(null),
+                new NullSerializer(null),
+                new Converted(ID),
+                new Unwrapped(new Mixed(ID, ID)),
+                new ArrayShape(1, ID));
+        for (Object value : values) {
+            assertThat(plain.readTree(write(withModule, value.getClass(), value)))
+                    .as("%s", value)
+                    .isEqualTo(JSON.readTree(JSON.writeValueAsBytes(value)));
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("formats")
+    void viewsStillApply(ObjectMapper withModule, ObjectMapper plain) throws IOException {
+        Viewed value = new Viewed(ID, ID);
+        byte[] bytes = withModule.writerWithView(Public.class).writeValueAsBytes(value);
+        assertThat(plain.readTree(bytes))
+                .isEqualTo(JSON.readTree(JSON.writerWithView(Public.class).writeValueAsBytes(value)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("formats")
+    void unwrappedTypedObjectsKeepTypedUuidsBinary(ObjectMapper withModule, ObjectMapper plain) throws IOException {
+        try (JsonParser parser =
+                plain.createParser(write(withModule, UnwrappedTyped.class, new UnwrappedTyped(new Mixed(ID, ID))))) {
+            assertThat(tokenOf(parser, "inner.typed")).isEqualTo(JsonToken.VALUE_EMBEDDED_OBJECT);
+            assertThat(tokenOf(parser, "inner.any")).isEqualTo(JsonToken.VALUE_STRING);
+        }
     }
 
     @ParameterizedTest
@@ -248,8 +295,73 @@ final class AnyJsonValueModuleTest {
             @JsonProperty("decimal") BigDecimal decimal) {}
 
     record Explicit(
-            @JsonProperty("any") @JsonSerialize(using = ToStringSerializer.class)
+            @JsonProperty("any") @JsonSerialize(using = ConstantSerializer.class)
             Object any) {}
+
+    record ContentSerializer(
+            @JsonProperty("map") @JsonSerialize(contentUsing = ConstantSerializer.class)
+            Map<String, Object> map) {}
+
+    record KeySerializer(
+            @JsonProperty("map") @JsonSerialize(keyUsing = ConstantKeySerializer.class)
+            Map<String, Object> map) {}
+
+    record ContentInclusion(
+            @JsonProperty("map") @JsonInclude(content = JsonInclude.Include.NON_NULL)
+            Map<String, Object> map) {}
+
+    record StringShape(
+            @JsonProperty("any") @JsonFormat(shape = JsonFormat.Shape.STRING)
+            Object any) {}
+
+    record Unwrapped(@JsonUnwrapped Object any) {}
+
+    interface Public {}
+
+    interface Internal {}
+
+    record Viewed(
+            @JsonProperty("visible") @JsonView(Public.class) Object visible,
+
+            @JsonProperty("hidden") @JsonView(Internal.class)
+            Object hidden) {}
+
+    record UnwrappedTyped(@JsonUnwrapped(prefix = "inner.") Mixed inner) {}
+
+    @JsonFormat(shape = JsonFormat.Shape.ARRAY)
+    @JsonPropertyOrder({"number", "any"})
+    record ArrayShape(
+            @JsonProperty("number") int number,
+            @JsonProperty("any") Object any) {}
+
+    record NullSerializer(
+            @JsonProperty("any") @JsonSerialize(nullsUsing = ConstantSerializer.class)
+            Object any) {}
+
+    record Converted(
+            @JsonProperty("any") @JsonSerialize(converter = ConstantConverter.class)
+            Object any) {}
+
+    static final class ConstantConverter extends StdConverter<Object, String> {
+        @Override
+        public String convert(Object _value) {
+            return "converted";
+        }
+    }
+
+    static final class ConstantSerializer extends JsonSerializer<Object> {
+        @Override
+        public void serialize(Object _value, JsonGenerator generator, SerializerProvider _provider) throws IOException {
+            generator.writeString("constant");
+        }
+    }
+
+    static final class ConstantKeySerializer extends JsonSerializer<Object> {
+        @Override
+        public void serialize(Object _value, JsonGenerator generator, SerializerProvider _provider) throws IOException {
+            generator.writeFieldName("constantKey");
+        }
+    }
 
     /** Holds properties the way a generated union holds an unknown variant. */
     static final class Unknown {

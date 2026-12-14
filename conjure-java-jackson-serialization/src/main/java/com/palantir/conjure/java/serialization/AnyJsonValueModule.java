@@ -20,20 +20,33 @@ import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.core.Base64Variant;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.util.JsonGeneratorDelegate;
+import com.fasterxml.jackson.databind.BeanDescription;
+import com.fasterxml.jackson.databind.BeanProperty;
 import com.fasterxml.jackson.databind.JavaType;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.databind.SerializationConfig;
 import com.fasterxml.jackson.databind.SerializerProvider;
-import com.fasterxml.jackson.databind.introspect.Annotated;
 import com.fasterxml.jackson.databind.introspect.AnnotatedMember;
-import com.fasterxml.jackson.databind.introspect.NopAnnotationIntrospector;
+import com.fasterxml.jackson.databind.jsonFormatVisitors.JsonFormatVisitorWrapper;
+import com.fasterxml.jackson.databind.jsonFormatVisitors.JsonObjectFormatVisitor;
 import com.fasterxml.jackson.databind.jsontype.TypeSerializer;
 import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.fasterxml.jackson.databind.ser.AnyGetterWriter;
+import com.fasterxml.jackson.databind.ser.BeanPropertyWriter;
+import com.fasterxml.jackson.databind.ser.BeanSerializerBuilder;
+import com.fasterxml.jackson.databind.ser.BeanSerializerModifier;
+import com.fasterxml.jackson.databind.ser.ContextualSerializer;
+import com.fasterxml.jackson.databind.ser.ResolvableSerializer;
+import com.fasterxml.jackson.databind.ser.std.JsonValueSerializer;
+import com.fasterxml.jackson.databind.util.NameTransformer;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Jackson module for binary formats such as Smile and CBOR that writes Conjure {@code any} values, which are declared
@@ -42,21 +55,16 @@ import java.util.Arrays;
  * a reader without a type can't tell apart from other binary. Typed values, including typed UUIDs, are unchanged.
  *
  * <p>The module applies to properties and {@code @JsonValue} accessors whose declared type is {@link Object}, or a
- * container or optional of it. Values held by a {@link JsonAnyGetter}, such as unknown union variants, are unchanged.
- * Jackson doesn't consult the module for a root value, so when {@link #isAny(JavaType)} is true for the root type,
- * write it to a generator from {@link #jsonValueGenerator(JsonGenerator)}.
+ * container or optional of it. Jackson still serializes them as configured, including annotations on the property, and
+ * only the tokens it writes change. Values held by a {@link JsonAnyGetter}, such as unknown union variants, are
+ * unchanged. Jackson doesn't consult the module for a root value, so when {@link #isAny(JavaType)} is true for the root
+ * type, write it to a generator from {@link #jsonValueGenerator(JsonGenerator)}.
  */
 public final class AnyJsonValueModule extends SimpleModule {
 
     public AnyJsonValueModule() {
         super(AnyJsonValueModule.class.getCanonicalName());
-    }
-
-    @Override
-    public void setupModule(SetupContext context) {
-        super.setupModule(context);
-        // Appended, so a serializer configured explicitly on a property still takes precedence.
-        context.appendAnnotationIntrospector(new AnyIntrospector());
+        setSerializerModifier(new AnyModifier());
     }
 
     /** Returns whether values of the declared type are {@code any} values: {@link Object}, or containers of it. */
@@ -73,43 +81,182 @@ public final class AnyJsonValueModule extends SimpleModule {
         return generator instanceof JsonValueGenerator ? generator : new JsonValueGenerator(generator);
     }
 
-    private static final class AnyIntrospector extends NopAnnotationIntrospector {
+    private static final class AnyModifier extends BeanSerializerModifier {
         private static final long serialVersionUID = 1L;
 
+        /**
+         * Wraps properties once every module has changed them, since modules such as Jdk8Module replace the writers of
+         * properties they handle.
+         */
         @Override
-        public Object findSerializer(Annotated annotated) {
-            return annotated instanceof AnnotatedMember
-                            && isAny(annotated.getType())
-                            && !annotated.hasAnnotation(JsonAnyGetter.class)
-                    ? JsonValueSerializer.INSTANCE
-                    : null;
+        public BeanSerializerBuilder updateBuilder(
+                SerializationConfig _config, BeanDescription _beanDesc, BeanSerializerBuilder builder) {
+            wrap(builder.getProperties());
+            BeanPropertyWriter[] filtered = builder.getFilteredProperties();
+            if (filtered != null) {
+                wrap(Arrays.asList(filtered));
+            }
+            return builder;
+        }
+
+        private static void wrap(List<BeanPropertyWriter> properties) {
+            for (int i = 0; i < properties.size(); i++) {
+                BeanPropertyWriter property = properties.get(i);
+                if (property != null
+                        && !(property instanceof AnyGetterWriter)
+                        && !(property instanceof JsonValuePropertyWriter)
+                        && isAny(property.getType())) {
+                    properties.set(i, new JsonValuePropertyWriter(property));
+                }
+            }
+        }
+
+        @Override
+        public JsonSerializer<?> modifySerializer(
+                SerializationConfig _config, BeanDescription beanDesc, JsonSerializer<?> serializer) {
+            if (!(serializer instanceof JsonValueSerializer)) {
+                return serializer;
+            }
+            AnnotatedMember accessor = beanDesc.findJsonValueAccessor();
+            return accessor != null && isAny(accessor.getType())
+                    ? new JsonValueAccessorSerializer(serializer)
+                    : serializer;
         }
     }
 
-    private static final class JsonValueSerializer extends JsonSerializer<Object> {
-        private static final JsonValueSerializer INSTANCE = new JsonValueSerializer();
+    /**
+     * Delegates to the property's writer, which serializes the property as Jackson otherwise would, but to a
+     * {@link JsonValueGenerator}. Delegating rather than copying keeps the behavior of writer subclasses, such as those
+     * for {@code @JsonUnwrapped} properties and optionals.
+     */
+    private static final class JsonValuePropertyWriter extends BeanPropertyWriter {
+        private static final long serialVersionUID = 1L;
+
+        private final BeanPropertyWriter delegate;
+
+        JsonValuePropertyWriter(BeanPropertyWriter delegate) {
+            super(delegate);
+            this.delegate = delegate;
+        }
+
+        @Override
+        public BeanPropertyWriter rename(NameTransformer transformer) {
+            return new JsonValuePropertyWriter(delegate.rename(transformer));
+        }
+
+        @Override
+        public BeanPropertyWriter unwrappingWriter(NameTransformer unwrapper) {
+            return new JsonValuePropertyWriter(delegate.unwrappingWriter(unwrapper));
+        }
+
+        @Override
+        public void assignSerializer(JsonSerializer<Object> serializer) {
+            super.assignSerializer(serializer);
+            delegate.assignSerializer(serializer);
+        }
+
+        @Override
+        public void assignNullSerializer(JsonSerializer<Object> serializer) {
+            super.assignNullSerializer(serializer);
+            delegate.assignNullSerializer(serializer);
+        }
+
+        @Override
+        public void assignTypeSerializer(TypeSerializer typeSerializer) {
+            super.assignTypeSerializer(typeSerializer);
+            delegate.assignTypeSerializer(typeSerializer);
+        }
+
+        @Override
+        public void setNonTrivialBaseType(JavaType type) {
+            super.setNonTrivialBaseType(type);
+            delegate.setNonTrivialBaseType(type);
+        }
+
+        @Override
+        public void serializeAsField(Object bean, JsonGenerator generator, SerializerProvider provider)
+                throws Exception {
+            delegate.serializeAsField(bean, jsonValueGenerator(generator), provider);
+        }
+
+        @Override
+        public void serializeAsOmittedField(Object bean, JsonGenerator generator, SerializerProvider provider)
+                throws Exception {
+            delegate.serializeAsOmittedField(bean, jsonValueGenerator(generator), provider);
+        }
+
+        @Override
+        public void serializeAsElement(Object bean, JsonGenerator generator, SerializerProvider provider)
+                throws Exception {
+            delegate.serializeAsElement(bean, jsonValueGenerator(generator), provider);
+        }
+
+        @Override
+        public void serializeAsPlaceholder(Object bean, JsonGenerator generator, SerializerProvider provider)
+                throws Exception {
+            delegate.serializeAsPlaceholder(bean, jsonValueGenerator(generator), provider);
+        }
+
+        @Override
+        public void depositSchemaProperty(JsonObjectFormatVisitor visitor, SerializerProvider provider)
+                throws JsonMappingException {
+            delegate.depositSchemaProperty(visitor, provider);
+        }
+    }
+
+    /** Serializes a {@code @JsonValue} accessor as Jackson otherwise would, writing to a {@link JsonValueGenerator}. */
+    private static final class JsonValueAccessorSerializer extends JsonSerializer<Object>
+            implements ContextualSerializer, ResolvableSerializer {
+        private final JsonSerializer<Object> delegate;
+
+        @SuppressWarnings("unchecked")
+        JsonValueAccessorSerializer(JsonSerializer<?> delegate) {
+            this.delegate = (JsonSerializer<Object>) delegate;
+        }
 
         @Override
         public void serialize(Object value, JsonGenerator generator, SerializerProvider provider) throws IOException {
-            provider.defaultSerializeValue(value, jsonValueGenerator(generator));
+            delegate.serialize(value, jsonValueGenerator(generator), provider);
         }
 
         @Override
         public void serializeWithType(
                 Object value, JsonGenerator generator, SerializerProvider provider, TypeSerializer typeSerializer)
                 throws IOException {
-            provider.findValueSerializer(value.getClass())
-                    .serializeWithType(value, jsonValueGenerator(generator), provider, typeSerializer);
+            delegate.serializeWithType(value, jsonValueGenerator(generator), provider, typeSerializer);
         }
 
         @Override
         public boolean isEmpty(SerializerProvider provider, Object value) {
-            // Lets @JsonInclude leave out an empty optional or collection, as it would without this serializer.
-            try {
-                return value == null
-                        || provider.findValueSerializer(value.getClass()).isEmpty(provider, value);
-            } catch (IOException e) {
-                return false;
+            return delegate.isEmpty(provider, value);
+        }
+
+        @Override
+        public Class<Object> handledType() {
+            return delegate.handledType();
+        }
+
+        @Override
+        public JsonSerializer<?> getDelegatee() {
+            return delegate;
+        }
+
+        @Override
+        public void acceptJsonFormatVisitor(JsonFormatVisitorWrapper visitor, JavaType type)
+                throws JsonMappingException {
+            delegate.acceptJsonFormatVisitor(visitor, type);
+        }
+
+        @Override
+        public JsonSerializer<?> createContextual(SerializerProvider provider, BeanProperty property)
+                throws JsonMappingException {
+            return new JsonValueAccessorSerializer(provider.handleSecondaryContextualization(delegate, property));
+        }
+
+        @Override
+        public void resolve(SerializerProvider provider) throws JsonMappingException {
+            if (delegate instanceof ResolvableSerializer resolvable) {
+                resolvable.resolve(provider);
             }
         }
     }
