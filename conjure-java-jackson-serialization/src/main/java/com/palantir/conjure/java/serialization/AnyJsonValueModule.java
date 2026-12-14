@@ -91,15 +91,9 @@ public final class AnyJsonValueModule extends SimpleModule {
         @Override
         public BeanSerializerBuilder updateBuilder(
                 SerializationConfig _config, BeanDescription _beanDesc, BeanSerializerBuilder builder) {
-            wrap(builder.getProperties());
+            List<BeanPropertyWriter> properties = builder.getProperties();
+            // Views wrap writers, including AnyGetterWriter, so filtered writers follow the property at the same index.
             BeanPropertyWriter[] filtered = builder.getFilteredProperties();
-            if (filtered != null) {
-                wrap(Arrays.asList(filtered));
-            }
-            return builder;
-        }
-
-        private static void wrap(List<BeanPropertyWriter> properties) {
             for (int i = 0; i < properties.size(); i++) {
                 BeanPropertyWriter property = properties.get(i);
                 if (property != null
@@ -107,8 +101,12 @@ public final class AnyJsonValueModule extends SimpleModule {
                         && !(property instanceof JsonValuePropertyWriter)
                         && isAny(property.getType())) {
                     properties.set(i, new JsonValuePropertyWriter(property));
+                    if (filtered != null && filtered[i] != null) {
+                        filtered[i] = new JsonValuePropertyWriter(filtered[i]);
+                    }
                 }
             }
+            return builder;
         }
 
         @Override

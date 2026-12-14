@@ -136,6 +136,11 @@ final class AnyJsonValueModuleTest {
         unknown.put("id", ID);
         unknown.put("float", 0.1f);
         assertThat(write(withModule, Unknown.class, unknown)).isEqualTo(write(plain, Unknown.class, unknown));
+
+        ViewedUnknown viewed = new ViewedUnknown();
+        viewed.put("id", ID);
+        assertThat(withModule.writerWithView(Public.class).writeValueAsBytes(viewed))
+                .isEqualTo(plain.writerWithView(Public.class).writeValueAsBytes(viewed));
     }
 
     @ParameterizedTest
@@ -367,6 +372,21 @@ final class AnyJsonValueModuleTest {
     static final class Unknown {
         private final Map<String, Object> values = new LinkedHashMap<>();
 
+        @JsonAnyGetter
+        Map<String, Object> values() {
+            return values;
+        }
+
+        @JsonAnySetter
+        void put(String key, Object value) {
+            values.put(key, value);
+        }
+    }
+
+    static final class ViewedUnknown {
+        private final Map<String, Object> values = new LinkedHashMap<>();
+
+        @JsonView(Public.class)
         @JsonAnyGetter
         Map<String, Object> values() {
             return values;
