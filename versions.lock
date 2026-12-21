@@ -72,15 +72,15 @@ com.palantir.refreshable:refreshable:2.21.0 (2 constraints: 9d14dfab)
 
 com.palantir.ri:resource-identifier:2.27.0 (3 constraints: 4330c9b2)
 
-com.palantir.safe-logging:logger:3.22.0 (14 constraints: 57d790ee)
+com.palantir.safe-logging:logger:3.23.0 (14 constraints: 58d7f2f0)
 
-com.palantir.safe-logging:logger-slf4j:3.22.0 (1 constraints: 320e9150)
+com.palantir.safe-logging:logger-slf4j:3.23.0 (1 constraints: 330e9450)
 
-com.palantir.safe-logging:logger-spi:3.22.0 (2 constraints: 731e78b0)
+com.palantir.safe-logging:logger-spi:3.23.0 (2 constraints: 751eaeb0)
 
-com.palantir.safe-logging:preconditions:3.22.0 (21 constraints: 5e4d3962)
+com.palantir.safe-logging:preconditions:3.23.0 (21 constraints: 604df266)
 
-com.palantir.safe-logging:safe-logging:3.22.0 (19 constraints: ed2d7718)
+com.palantir.safe-logging:safe-logging:3.23.0 (19 constraints: f22dd11f)
 
 com.palantir.safethreadlocalrandom:safe-thread-local-random:0.17.0 (1 constraints: 6a0f1e86)
 
@@ -190,7 +190,7 @@ com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.22.4 (1 constraints: 
 
 com.google.code.findbugs:annotations:3.0.1u2 (1 constraints: 450b07da)
 
-com.palantir.safe-logging:preconditions-assertj:3.22.0 (1 constraints: 39053f3b)
+com.palantir.safe-logging:preconditions-assertj:3.23.0 (1 constraints: 3a05423b)
 
 com.squareup.okhttp3:mockwebserver:4.12.0 (1 constraints: 3905413b)
 
