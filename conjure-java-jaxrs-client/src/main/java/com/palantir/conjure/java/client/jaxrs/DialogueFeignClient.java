@@ -19,9 +19,7 @@ package com.palantir.conjure.java.client.jaxrs;
 import com.google.common.base.Splitter;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.ListMultimap;
-import com.google.common.collect.Multimap;
 import com.google.common.collect.MultimapBuilder;
-import com.google.common.collect.Multimaps;
 import com.google.common.net.HttpHeaders;
 import com.google.common.primitives.Ints;
 import com.google.common.util.concurrent.UncheckedExecutionException;
@@ -54,10 +52,12 @@ import java.io.SequenceInputStream;
 import java.io.StringReader;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
@@ -76,6 +76,7 @@ final class DialogueFeignClient implements feign.Client {
 
     private final ConjureRuntime runtime;
     private final Channel channel;
+    private final FeignResponseDeserializer responseDeserializer;
     private final String baseUrl;
     private final String serviceName;
     private final String version;
@@ -88,6 +89,11 @@ final class DialogueFeignClient implements feign.Client {
         this.runtime = Preconditions.checkNotNull(runtime, "ConjureRuntime is required");
         this.serviceName = Preconditions.checkNotNull(jaxrsInterface, "Service is required")
                 .getSimpleName();
+        // Feign exposes the full response for raw return types, including inherited methods erased to Object.
+        this.responseDeserializer = Arrays.stream(jaxrsInterface.getMethods())
+                        .anyMatch(method -> method.getReturnType().isAssignableFrom(feign.Response.class))
+                ? FeignResponseDeserializer.RAW
+                : FeignResponseDeserializer.TYPED;
         this.version = Optional.ofNullable(jaxrsInterface.getPackage().getImplementationVersion())
                 .orElse("0.0.0");
     }
@@ -110,7 +116,7 @@ final class DialogueFeignClient implements feign.Client {
                 endpointChannels.computeIfAbsent(FeignEndpointKey.of(request), this::toEndpointChannel);
 
         try {
-            return runtime.clients().callBlocking(endpointChannel, builder.build(), FeignResponseDeserializer.INSTANCE);
+            return runtime.clients().callBlocking(endpointChannel, builder.build(), responseDeserializer);
         } catch (UncheckedExecutionException e) {
             // Rethrow IOException to match standard feign behavior
             Throwable cause = e.getCause();
@@ -276,15 +282,27 @@ final class DialogueFeignClient implements feign.Client {
     }
 
     enum FeignResponseDeserializer implements Deserializer<feign.Response> {
-        INSTANCE;
+        RAW,
+        TYPED;
 
         @Override
         public feign.Response deserialize(Response response) {
-            return feign.Response.create(
-                    response.code(),
-                    null,
-                    Multimaps.asMap((Multimap<String, String>) response.headers()),
-                    new DialogueResponseBody(response));
+            int status = response.code();
+            return feign.Response.create(status, null, headers(response, status), new DialogueResponseBody(response));
+        }
+
+        private Map<String, Collection<String>> headers(Response response, int status) {
+            // Typed decoders default to JSON. Only a single text or CBOR Content-Type changes that choice.
+            // Avoid materializing the Dialogue header map and copying it into Feign for JSON successes.
+            if (this == TYPED
+                    && status >= 200
+                    && status < 300
+                    && response.getFirstHeader(HttpHeaders.CONTENT_TYPE)
+                            .orElse("")
+                            .startsWith("application/json")) {
+                return Map.of();
+            }
+            return response.headers().asMap();
         }
 
         @Override
