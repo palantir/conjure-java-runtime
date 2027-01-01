@@ -23,6 +23,7 @@ import com.palantir.conjure.java.okhttp.NoOpHostEventsSink;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -92,5 +93,13 @@ public final class JaxRsClientPathParamHandlingTest extends TestBase {
         client.simple();
         RecordedRequest takeRequest = server.takeRequest();
         assertThat(takeRequest.getRequestLine()).isEqualTo("GET /api HTTP/1.1");
+    }
+
+    @Test
+    public void pathParameterIsEncodedAsOneLiteralSegment() throws Exception {
+        client.innerPath("a+b c/%2F?#é");
+
+        assertThat(server.takeRequest(5, TimeUnit.SECONDS).getPath())
+                .isEqualTo("/api/begin/a%2Bb%20c%2F%252F%3F%23%C3%A9/end");
     }
 }
