@@ -80,6 +80,46 @@ public final class JaxRsClientResponseHandlingTest extends TestBase {
     }
 
     @Test
+    public void decodesTextIncludingEmptyBodiesAndUtf8Charset() {
+        StringService client = client(StringService.class);
+        server.getResource()
+                .enqueue(new MockResponse()
+                        .setHeader("Content-Type", "text/plain")
+                        .setBody(""));
+        server.getResource()
+                .enqueue(new MockResponse()
+                        .setHeader("content-TYPE", "text/plain")
+                        .setBody("text"));
+        server.getResource()
+                .enqueue(new MockResponse()
+                        .setHeader("Content-Type", "text/plain; charset=utf-8")
+                        .setBody("雪"));
+
+        assertThat(client.get()).isEmpty();
+        assertThat(client.get()).isEqualTo("text");
+        assertThat(client.get()).isEqualTo("雪");
+    }
+
+    @Test
+    public void fallsBackToJsonForAbsentOrAmbiguousContentType() {
+        StringService client = client(StringService.class);
+        server.getResource().enqueue(new MockResponse().setBody("\"default\""));
+        server.getResource()
+                .enqueue(new MockResponse()
+                        .addHeader("Content-Type", "text/plain")
+                        .addHeader("content-type", "application/json")
+                        .setBody("\"multiple\""));
+        server.getResource()
+                .enqueue(new MockResponse()
+                        .setHeader("Content-Type", "application/json")
+                        .setBody("\"json\""));
+
+        assertThat(client.get()).isEqualTo("default");
+        assertThat(client.get()).isEqualTo("multiple");
+        assertThat(client.get()).isEqualTo("json");
+    }
+
+    @Test
     public void dynamicHeadersApplyOnlyToTheCurrentRequest() throws InterruptedException {
         PostService client = client(PostService.class);
         server.getResource().enqueue(new MockResponse().setResponseCode(204));

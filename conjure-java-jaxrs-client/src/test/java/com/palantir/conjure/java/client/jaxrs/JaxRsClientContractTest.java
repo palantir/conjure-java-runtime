@@ -28,6 +28,7 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.MockResponse;
@@ -62,10 +63,20 @@ public final class JaxRsClientContractTest extends TestBase {
     }
 
     @Test
+    public void stripsPathRegexAndPreservesEncodedLiterals() throws Exception {
+        server.getResource().enqueue(new MockResponse().setResponseCode(204));
+        client(Constrained.class).get("a/b", "123");
+        assertThat(server.getResource().takeRequest(5, TimeUnit.SECONDS).getPath())
+                .isEqualTo("/root/a%2Fb/100%25/%2F/%2B/id-123");
+    }
+
+    @Test
     public void rejectsAmbiguousMethodsBeforeSendingRequests() {
         assertThatThrownBy(() -> client(TwoBodies.class)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> client(TwoVerbs.class)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> client(FormAndBody.class)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> client(BodyAndForm.class)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> client(TwoBindings.class)).isInstanceOf(IllegalStateException.class);
         assertThat(server.getResource().getRequestCount()).isZero();
     }
 
@@ -94,6 +105,24 @@ public final class JaxRsClientContractTest extends TestBase {
     public interface Form {
         @POST
         void submit(@FormParam("first") String first, @FormParam("second") String second);
+    }
+
+    @Path("{ path : [^/]+ }")
+    public interface Constrained {
+        @GET
+        @Path("100%/%2F/%2B/id-{id: [0-9]{1,4}}")
+        void get(@PathParam("path") String path, @PathParam("id") String id);
+    }
+
+    public interface BodyAndForm {
+        @POST
+        void send(String body, @FormParam("field") String field);
+    }
+
+    public interface TwoBindings {
+        @GET
+        @Path("{id}")
+        void get(@PathParam("id") @QueryParam("id") String id);
     }
 
     public interface TwoBodies {
