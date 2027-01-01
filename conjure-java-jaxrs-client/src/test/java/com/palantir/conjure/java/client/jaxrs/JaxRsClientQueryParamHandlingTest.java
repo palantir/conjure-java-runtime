@@ -59,6 +59,10 @@ public final class JaxRsClientQueryParamHandlingTest extends TestBase {
         @GET
         @Path("/queryList")
         void queryList(@QueryParam("req") List<String> req);
+
+        @GET
+        @Path("/queryPair")
+        void queryPair(@QueryParam("req") String first, @QueryParam("req") String second);
     }
 
     @Test
@@ -66,6 +70,13 @@ public final class JaxRsClientQueryParamHandlingTest extends TestBase {
         proxy.queryList(Arrays.asList("str1", "str2"));
         RecordedRequest takeRequest = server.takeRequest();
         assertThat(takeRequest.getRequestLine()).isEqualTo("GET /queryList?req=str1&req=str2 HTTP/1.1");
+    }
+
+    @Test
+    public void repeatedQueryParameterNamesPreserveBothArguments() throws Exception {
+        proxy.queryPair("first", "second");
+
+        assertThat(server.takeRequest(5, TimeUnit.SECONDS).getPath()).isEqualTo("/queryPair?req=first&req=second");
     }
 
     @Test

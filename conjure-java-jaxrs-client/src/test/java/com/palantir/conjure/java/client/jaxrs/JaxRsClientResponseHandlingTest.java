@@ -25,6 +25,7 @@ import feign.FeignException;
 import feign.Response;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
+import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.QueryParam;
@@ -79,6 +80,25 @@ public final class JaxRsClientResponseHandlingTest extends TestBase {
     }
 
     @Test
+    public void dynamicHeadersApplyOnlyToTheCurrentRequest() throws InterruptedException {
+        PostService client = client(PostService.class);
+        server.getResource().enqueue(new MockResponse().setResponseCode(204));
+        server.getResource().enqueue(new MockResponse().setResponseCode(204));
+
+        client.post("application/vnd.example+json", "first", "value");
+        client.post(null, null, "other");
+
+        RecordedRequest first = server.getResource().takeRequest(5, TimeUnit.SECONDS);
+        assertThat(first.getHeader("Content-Type")).isEqualTo("application/vnd.example+json");
+        assertThat(first.getHeader("X-Id")).isEqualTo("first");
+        assertThat(first.getBody().readUtf8()).isEqualTo("\"value\"");
+        RecordedRequest second = server.getResource().takeRequest(5, TimeUnit.SECONDS);
+        assertThat(second.getHeader("Content-Type")).isEqualTo("application/json");
+        assertThat(second.getHeader("X-Id")).isNull();
+        assertThat(second.getBody().readUtf8()).isEqualTo("\"other\"");
+    }
+
+    @Test
     public void concurrentCallsKeepPathQueryAndHeaderValuesTogether() throws Exception {
         EchoService client = client(EchoService.class);
         server.getResource().setDispatcher(new Dispatcher() {
@@ -121,6 +141,11 @@ public final class JaxRsClientResponseHandlingTest extends TestBase {
     }
 
     public interface RawService extends Service<Response> {}
+
+    public interface PostService {
+        @POST
+        void post(@HeaderParam("Content-Type") String contentType, @HeaderParam("X-Id") String id, String body);
+    }
 
     public interface EchoService {
         @GET

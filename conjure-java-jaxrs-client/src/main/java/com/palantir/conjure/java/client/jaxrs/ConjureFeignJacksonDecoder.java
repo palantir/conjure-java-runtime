@@ -18,10 +18,15 @@ package com.palantir.conjure.java.client.jaxrs;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import feign.Response;
 import feign.codec.Decoder;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.lang.reflect.Type;
+import javax.annotation.Nullable;
 
 final class ConjureFeignJacksonDecoder implements Decoder {
     private final ObjectMapper mapper;
@@ -35,9 +40,32 @@ final class ConjureFeignJacksonDecoder implements Decoder {
         if (response.body() == null || response.status() == 204) {
             return null;
         }
+        return read(
+                mapper.readerFor(mapper.constructType(type)),
+                response.body().asInputStream(),
+                response.body().length());
+    }
+
+    @Nullable
+    static Object read(ObjectReader reader, InputStream input, @Nullable Integer length) throws IOException {
         // Leave empty responses to EmptyContainerDecoder and NeverReturnNullDecoder.
-        try (JsonParser parser = mapper.createParser(response.body().asInputStream())) {
-            return parser.nextToken() == null ? null : mapper.readValue(parser, mapper.constructType(type));
+        try (JsonParser parser = parser(reader, input, length)) {
+            return parser.nextToken() == null ? null : reader.readValue(parser);
         }
+    }
+
+    private static JsonParser parser(ObjectReader reader, InputStream input, @Nullable Integer length)
+            throws IOException {
+        // Jackson can skip the 8 KiB InputStreamReader buffer for small byte arrays.
+        if (length != null && length >= 0 && length <= 8192) {
+            byte[] bytes = new byte[length + 1];
+            int read = input.readNBytes(bytes, 0, bytes.length);
+            if (read <= length) {
+                return reader.createParser(bytes, 0, read);
+            }
+            // A custom channel can understate the content length. Replay the prefix without truncating the payload.
+            return reader.createParser(new SequenceInputStream(new ByteArrayInputStream(bytes), input));
+        }
+        return reader.createParser(input);
     }
 }

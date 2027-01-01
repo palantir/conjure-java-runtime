@@ -27,6 +27,7 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.MediaType;
+import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -63,8 +64,19 @@ public final class TextEncoderTest extends TestBase {
         assertThat(request.getBody().readUtf8()).isEqualTo(testString);
     }
 
+    @Test
+    public void defaultMethodOnNonPublicServiceDelegatesToEndpoint() throws InterruptedException {
+        service.postQuoted("example");
+
+        assertThat(server.takeRequest(5, TimeUnit.SECONDS).getBody().readUtf8()).isEqualTo("\"example\"");
+    }
+
     @Path("/")
-    public interface Service {
+    interface Service {
+        default Object postQuoted(String value) {
+            return post("\"" + value + "\"");
+        }
+
         @POST
         @Consumes(MediaType.TEXT_PLAIN)
         Object post(String test);

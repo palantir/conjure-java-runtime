@@ -7,7 +7,7 @@
 # Conjure Java Runtime (formerly http-remoting)
 This repository provides an opinionated set of libraries for defining and creating RESTish/RPC servers and clients based
 on [JAX-RS](https://jax-rs-spec.java.net/) service definitions using
-[Dialogue](https://github.com/palantir/dialogue)/[Feign](https://github.com/OpenFeign/feign) as a client and
+[Dialogue](https://github.com/palantir/dialogue) as a client and
 [Dropwizard](http://www.dropwizard.io/)/[Jersey](https://jersey.java.net/) as a server. Refer to the
 [API Contract](#api-contract) section for details on the contract between clients and servers. This library requires
 Java 17.
@@ -51,6 +51,20 @@ MyService service = JaxRsClient.create(MyService.class, userAgent, hostMetricsRe
 The `JaxRsClient#create` factory comes in two flavours: one for creating immutable clients given a fixed
 `ClientConfiguration`, and one for creating mutable clients whose configuration (e.g., server URLs, timeouts, SSL
 configuration, etc.) changes when the underlying `ClientConfiguration` changes.
+
+### Migrating from Netflix Feign
+
+`JaxRsClient.create` still accepts both `javax.ws.rs` and `jakarta.ws.rs` interfaces. The client uses
+[OpenFeign](https://github.com/OpenFeign/feign) to read the contract once. It binds each method to a Dialogue
+endpoint. Dialogue handles URL encoding, connections, timeouts, retries and failover.
+
+Remove direct or transitive `com.netflix.feign` dependencies before upgrading. Both Feign distributions provide
+classes under `feign.*`, so combining them can cause linkage errors. If your code uses Feign APIs directly,
+compile it against `io.github.openfeign:feign-core`. Use `Response.builder()` for raw responses and
+`Contract.parseAndValidateMetadata` for contracts. The client uses its own Jackson mappers and no longer
+depends on `feign-jackson`.
+
+See the [JAX-RS benchmark results and trade-offs](benchmarks/README.md).
 
 ## conjure-java-jersey-server
 Provides Dropwizard/Jersey configuration for handling conjure types, and also exception mappers for translating common

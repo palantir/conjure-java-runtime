@@ -28,9 +28,20 @@ import jakarta.ws.rs.GET;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
-public final class JaxRsClientRawResponseTest {
+public final class JaxRsClientResponseBodyTest {
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 0, 2, 5, 8192, 8193, Integer.MAX_VALUE})
+    public void jsonDecodingPreservesTheEntireBodyAndClosesTheResponse(int contentLength) {
+        StreamingResponse response = new StreamingResponse("\"雪\"".getBytes(StandardCharsets.UTF_8), contentLength);
+        assertThat(client(response).value()).isEqualTo("雪");
+        assertThat(response.closed).isTrue();
+    }
 
     @Test
     public void underestimatedContentLengthBoundsBufferingAndPreservesTheStream() throws IOException {
@@ -38,7 +49,7 @@ public final class JaxRsClientRawResponseTest {
         bytes[0] = 5;
         bytes[bytes.length - 1] = 9;
         StreamingResponse response = new StreamingResponse(bytes, 2);
-        try (feign.Response raw = get(response)) {
+        try (feign.Response raw = client(response).get()) {
             assertThat(response.closed).isFalse();
             assertThat(response.body().available()).isGreaterThan(0);
             assertThat(raw.body().asInputStream().readAllBytes()).isEqualTo(bytes);
@@ -50,24 +61,26 @@ public final class JaxRsClientRawResponseTest {
     public void smallResponseIsRepeatableAndReleasesTransportBeforeReturning() throws IOException {
         byte[] bytes = new byte[] {1, 2, 3};
         StreamingResponse response = new StreamingResponse(bytes, bytes.length);
-        try (feign.Response raw = get(response)) {
+        try (feign.Response raw = client(response).get()) {
             assertThat(response.closed).isTrue();
             assertThat(raw.body().isRepeatable()).isTrue();
             assertThat(raw.body().asInputStream().readAllBytes()).isEqualTo(bytes);
         }
     }
 
-    private static feign.Response get(Response response) {
+    private static Service client(Response response) {
         return JaxRsClient.create(
-                        Service.class,
-                        (_endpoint, _request) -> Futures.immediateFuture(response),
-                        DefaultConjureRuntime.builder().build())
-                .get();
+                Service.class,
+                (_endpoint, _request) -> Futures.immediateFuture(response),
+                DefaultConjureRuntime.builder().build());
     }
 
     private interface Service {
         @GET
         feign.Response get();
+
+        @GET
+        String value();
     }
 
     private static final class StreamingResponse implements Response {

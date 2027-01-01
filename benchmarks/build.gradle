@@ -28,5 +28,6 @@ tasks.register('jmh', JavaExec, configureJmh)
 tasks.register('checkJmh', JavaExec, configureJmh).configure {
     group = 'verification'
     description = 'Exercise each benchmark once and fail on errors.'
+    systemProperty 'java.io.tmpdir', temporaryDir
     args '-bm', 'ss', '-wi', '0', '-i', '1', '-f', '0', '-foe', 'true'
 }

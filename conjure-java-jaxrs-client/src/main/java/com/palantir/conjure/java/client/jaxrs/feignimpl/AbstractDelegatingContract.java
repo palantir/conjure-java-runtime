@@ -17,12 +17,9 @@
 package com.palantir.conjure.java.client.jaxrs.feignimpl;
 
 import feign.Contract;
-import feign.Feign;
 import feign.MethodMetadata;
 import java.lang.reflect.Method;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Base class that provides the structure for a delegating {@link Contract}. Delegates the initial
@@ -47,20 +44,8 @@ abstract class AbstractDelegatingContract implements Contract {
     public final List<MethodMetadata> parseAndValidateMetadata(Class<?> targetType) {
         List<MethodMetadata> mdList = delegate.parseAndValidateMetadata(targetType);
 
-        Map<String, MethodMetadata> methodMetadataByConfigKey = new LinkedHashMap<String, MethodMetadata>();
-        for (MethodMetadata md : mdList) {
-            methodMetadataByConfigKey.put(md.configKey(), md);
-        }
-
-        for (Method method : targetType.getMethods()) {
-            if (method.getDeclaringClass() == Object.class) {
-                continue;
-            }
-            String configKey = Feign.configKey(targetType, method);
-            MethodMetadata metadata = methodMetadataByConfigKey.get(configKey);
-            if (metadata != null) {
-                processMetadata(targetType, method, metadata);
-            }
+        for (MethodMetadata metadata : mdList) {
+            processMetadata(targetType, metadata.method(), metadata);
         }
 
         return mdList;
