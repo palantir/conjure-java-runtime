@@ -35,6 +35,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.charset.UnsupportedCharsetException;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executor;
@@ -142,6 +143,16 @@ public final class JaxRsClientResponseBodyTest {
                 "café".getBytes(StandardCharsets.ISO_8859_1),
                 ImmutableListMultimap.of("Content-Type", contentType));
         assertThat(client(response).value()).isEqualTo("café");
+        assertThat(response.closed).isTrue();
+    }
+
+    @Test
+    public void unsupportedTextCharsetFailsAndClosesResponse() {
+        StreamingResponse response = new StreamingResponse(
+                200, new byte[] {1}, ImmutableListMultimap.of("Content-Type", "text/plain; charset=unsupported"));
+        assertThatThrownBy(() -> client(response).value())
+                .isInstanceOf(DecodeException.class)
+                .hasCauseInstanceOf(UnsupportedCharsetException.class);
         assertThat(response.closed).isTrue();
     }
 
