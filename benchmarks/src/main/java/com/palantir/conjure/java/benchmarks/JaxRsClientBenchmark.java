@@ -27,6 +27,7 @@ import com.palantir.conjure.java.config.ssl.SslSocketFactories;
 import com.palantir.conjure.java.config.ssl.TrustContext;
 import com.palantir.conjure.java.dialogue.serde.DefaultConjureRuntime;
 import com.palantir.dialogue.Channel;
+import com.palantir.dialogue.ConjureRuntime;
 import com.palantir.dialogue.Response;
 import com.palantir.dialogue.ResponseAttachments;
 import com.palantir.dialogue.core.BaseUrl;
@@ -89,6 +90,11 @@ public class JaxRsClientBenchmark {
     }
 
     @Benchmark
+    public final Items create(Local state) {
+        return JaxRsClient.create(Items.class, state.channel, state.runtime);
+    }
+
+    @Benchmark
     public final void ping(Local state) {
         state.items.ping();
     }
@@ -111,12 +117,14 @@ public class JaxRsClientBenchmark {
     /** Include Dialogue URL rendering and serialization while isolating the adapter from socket I/O. */
     @State(Scope.Benchmark)
     public static class Local {
+        private final ConjureRuntime runtime = DefaultConjureRuntime.builder().build();
+        private Channel channel;
         private Items items;
 
         @Setup
         public final void before() throws IOException {
             BaseUrl base = BaseUrl.of(URI.create("http://localhost").toURL());
-            Channel channel = (endpoint, request) -> {
+            channel = (endpoint, request) -> {
                 String path = base.render(endpoint, request).getFile();
                 if (path.equals("/items/ping")) {
                     return Futures.immediateFuture(new LocalResponse(204, new byte[0]));
@@ -136,8 +144,7 @@ public class JaxRsClientBenchmark {
                 }
                 return Futures.immediateFuture(new LocalResponse(200, LocalResponse.BODY));
             };
-            items = JaxRsClient.create(
-                    Items.class, channel, DefaultConjureRuntime.builder().build());
+            items = JaxRsClient.create(Items.class, channel, runtime);
         }
     }
 
