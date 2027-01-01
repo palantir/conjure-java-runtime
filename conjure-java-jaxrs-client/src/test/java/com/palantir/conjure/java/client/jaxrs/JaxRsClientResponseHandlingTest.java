@@ -24,11 +24,23 @@ import com.palantir.conjure.java.okhttp.NoOpHostEventsSink;
 import feign.FeignException;
 import feign.Response;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -66,6 +78,34 @@ public final class JaxRsClientResponseHandlingTest extends TestBase {
         assertThat(server.getResource().getRequestCount()).isEqualTo(2);
     }
 
+    @Test
+    public void concurrentCallsKeepPathQueryAndHeaderValuesTogether() throws Exception {
+        EchoService client = client(EchoService.class);
+        server.getResource().setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+                return new MockResponse()
+                        .setHeader("Content-Type", "text/plain")
+                        .setBody(request.getHeader("X-Id") + " " + request.getPath());
+            }
+        });
+        List<Callable<String>> calls = new ArrayList<>();
+        for (int index = 0; index < 32; index++) {
+            String id = Integer.toString(index);
+            calls.add(() -> client.echo(id, List.of(id, "a+b", id), id));
+        }
+        ExecutorService executor = Executors.newFixedThreadPool(4);
+        try {
+            List<Future<String>> responses = executor.invokeAll(calls, 15, TimeUnit.SECONDS);
+            for (int index = 0; index < responses.size(); index++) {
+                assertThat(responses.get(index).get())
+                        .isEqualTo(index + " /echo/" + index + "?q=" + index + "&q=a%2Bb&q=" + index);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     private <T> T client(Class<T> service) {
         return JaxRsClient.create(
                 service,
@@ -81,6 +121,13 @@ public final class JaxRsClientResponseHandlingTest extends TestBase {
     }
 
     public interface RawService extends Service<Response> {}
+
+    public interface EchoService {
+        @GET
+        @Path("/echo/{id}")
+        String echo(
+                @PathParam("id") String id, @QueryParam("q") List<String> query, @HeaderParam("X-Id") String header);
+    }
 
     public interface StringService extends Service<String> {
         default String getWithPrefix() {
