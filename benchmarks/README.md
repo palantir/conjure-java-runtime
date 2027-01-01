@@ -7,9 +7,9 @@ exceptions. See [Feign 8 compatibility](../readme.md#feign-8-compatibility).
 
 ## Direct binding with Feign 8 compatibility
 
-The baseline is `develop` at `6dea5825`. The OpenFeign metadata column uses `5c8bdff7`, which already
+The baseline is `develop` at `6dea5825`. The earlier OpenFeign metadata run used `5c8bdff7`, which already
 called Dialogue directly but parsed contracts and used fallback codecs through OpenFeign 13.20.
-The Feign 8 compatibility column uses the direct annotation parser and codecs in this change.
+The Feign 8 compatibility column uses the direct annotation parser and codecs at `0c7af988`.
 Neither direct client uses the Feign invocation or retry loop.
 
 Each revision ran the same JMH 1.37 benchmarks on Corretto 21 and 25. Four workers shared a client
@@ -21,32 +21,34 @@ intervals each for warmup and measurement. Throughput shows the mean and the hal
 
 | JDK | Workload | develop ops/s | OpenFeign metadata ops/s | Feign 8 compatibility ops/s | develop B/op | OpenFeign metadata B/op | Feign 8 compatibility B/op | vs develop | vs OpenFeign metadata |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 21 | Create client | 78,200 ± 1,380 | 79,213 ± 6,876 | 204,517 ± 6,478 | 68,776 | 66,632 | 24,212 | 2.62× | 2.58× |
-| 21 | GET 204 | 1,876,686 ± 43,337 | 8,235,706 ± 420,687 | 8,350,259 ± 428,357 | 5,992 | 1,524 | 1,536 | 4.45× | 1.01× |
-| 21 | GET JSON | 580,554 ± 15,362 | 2,104,877 ± 74,627 | 2,160,006 ± 40,898 | 16,424 | 4,460 | 4,440 | 3.72× | 1.03× |
-| 21 | POST JSON | 880,075 ± 14,093 | 3,815,713 ± 177,482 | 3,805,380 ± 112,501 | 11,708 | 3,028 | 2,936 | 4.32× | 1.00× |
-| 21 | HTTP GET | 38,728 ± 995 | 46,692 ± 1,350 | 48,165 ± 3,907 | 29,672 | 15,139 | 15,173 | 1.24× | 1.03× |
-| 25 | Create client | 189,495 ± 4,770 | 92,378 ± 2,214 | 249,735 ± 40,270 | 37,036 | 60,044 | 18,792 | 1.32× | 2.70× |
-| 25 | GET 204 | 1,862,373 ± 18,740 | 6,912,927 ± 1,209,307 | 8,534,915 ± 277,643 | 5,744 | 1,540 | 1,528 | 4.58× | 1.23× |
-| 25 | GET JSON | 509,827 ± 102,116 | 2,292,204 ± 138,547 | 2,122,152 ± 264,061 | 14,960 | 4,412 | 4,424 | 4.16× | 0.93× |
-| 25 | POST JSON | 892,706 ± 27,772 | 2,531,623 ± 720,510 | 3,862,915 ± 135,875 | 11,332 | 2,696 | 2,932 | 4.33× | 1.53× |
-| 25 | HTTP GET | 41,253 ± 544 | 36,533 ± 14,577 | 48,203 ± 2,338 | 28,824 | 15,022 | 15,011 | 1.17× | 1.32× |
+| 21 | Create client | 77,777 ± 1,543 | 79,213 ± 6,876 | 118,850 ± 40,089 | 68,744 | 66,632 | 24,560 | 1.53× | 1.50× |
+| 21 | GET 204 | 1,604,256 ± 161,379 | 8,235,706 ± 420,687 | 8,646,562 ± 119,224 | 6,088 | 1,524 | 1,504 | 5.39× | 1.05× |
+| 21 | GET JSON | 544,248 ± 26,675 | 2,104,877 ± 74,627 | 1,380,431 ± 605,404 | 16,364 | 4,460 | 4,532 | 2.54× | 0.66× |
+| 21 | POST JSON | 631,290 ± 301,527 | 3,815,713 ± 177,482 | 3,651,336 ± 68,952 | 11,705 | 3,028 | 3,064 | 5.78× | 0.96× |
+| 21 | HTTP GET | 36,276 ± 3,489 | 46,692 ± 1,350 | 42,337 ± 10,121 | 29,567 | 15,139 | 15,107 | 1.17× | 0.91× |
+| 25 | Create client | 193,621 ± 2,024 | 92,378 ± 2,214 | 254,239 ± 30,400 | 36,584 | 60,044 | 19,096 | 1.31× | 2.75× |
+| 25 | GET 204 | 1,872,563 ± 38,115 | 6,912,927 ± 1,209,307 | 8,427,878 ± 974,108 | 5,728 | 1,540 | 1,432 | 4.50× | 1.22× |
+| 25 | GET JSON | 582,792 ± 11,653 | 2,292,204 ± 138,547 | 1,862,094 ± 457,600 | 14,796 | 4,412 | 4,408 | 3.20× | 0.81× |
+| 25 | POST JSON | 884,925 ± 68,007 | 2,531,623 ± 720,510 | 2,618,947 ± 1,275,260 | 11,376 | 2,696 | 2,604 | 2.96× | 1.03× |
+| 25 | HTTP GET | 39,045 ± 7,060 | 36,533 ± 14,577 | 50,658 ± 1,621 | 28,736 | 15,022 | 15,050 | 1.30× | 1.39× |
 
-Against upstream, the direct client processed 3.72–4.58× as many in-process calls per second.
-Loopback HTTP throughput increased 24% on JDK 21 and 17% on JDK 25. HTTP allocation fell 48–49%.
-These measurements do not establish a tenfold improvement in production throughput.
+The direct client processed 2.54–5.78× as many in-process requests per second as upstream.
+Mean loopback HTTP throughput rose 17% on JDK 21 and 30% on JDK 25. The JDK 21 HTTP intervals
+overlap. HTTP allocation fell 48–49%. These runs do not establish a tenfold production gain.
 
-The largest consistent change from the OpenFeign metadata variant was client creation. The client
-bound methods 2.58–2.70× as fast and allocated 64–69% less per client. The JSON GET confidence
-intervals overlap on both JDKs. The host was shared and some earlier controls ran alongside a
-build on other CPUs. The JDK 25 POST and HTTP controls in particular varied between runs.
-Use the rates as estimates. The benchmarks exclude TLS, packet loss, remote latency and failover.
+Compared with the earlier OpenFeign metadata run, client creation allocated 63–68% less.
+The direct client had a lower mean for JSON GET on both JDKs. The shared host introduces
+substantial uncertainty, especially for JDK 21 JSON GET and JDK 25 JSON POST. Some builds ran
+on separate CPUs during measurement. The benchmarks exclude TLS, packet loss, remote latency
+and failover.
 
 Both direct variants avoid creating and reparsing a URL on every request. Maintaining the JAX-RS
 parser and codecs here adds compatibility work. The new parser handles regex quantifiers and rejects
-ambiguous parameter bindings before the first call. A separate comparison checked 3,001 generated
-requests with each annotation API alone and both together. Tests cover error mapping, response
-ownership, concurrent calls and incorrectly declared content lengths.
+ambiguous parameter bindings before the first call. Fixed query values are bound once.
+Only methods with a URI argument also need to decode a path prefix at request time.
+A separate comparison checked 3,001 generated requests with each annotation API alone and both
+together. Tests cover error mapping, response ownership, concurrent calls and incorrectly declared
+content lengths.
 
 ## Earlier comparison of Feign execution and direct Dialogue
 
