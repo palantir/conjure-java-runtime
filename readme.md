@@ -68,10 +68,10 @@ error handling and dependency declarations.
 - Use `JaxRsClient.create` or `JaxRsScalaClient.create`. The old builders, `CompatibleJaxRsContract`
   and the `feignimpl` helpers are removed. Applications that use Feign independently must declare it
   directly. Remove dependencies that existed solely to support this client.
-- Replace catches for Feign exceptions. I/O failures during requests and Jackson processing now use
-  `SafeUncheckedIoException` with the original cause. Dialogue still maps remote errors and QoS responses.
+- Replace catches for Feign exceptions. Jackson I/O failures now use `SafeUncheckedIoException` with
+  the original cause. Dialogue still maps network failures, remote errors and QoS responses.
 - Use one binding annotation per parameter. A method may use form fields or a request body.
-  The client now rejects mixed declarations in either order at creation time.
+  The client rejects mixed declarations in either order at creation time.
 - The `feign.client.dangerous.buffering` metric keeps its historical name. Typed `InputStream` arguments
   and return values still buffer the entire payload. Use a raw Dialogue response for large downloads.
 

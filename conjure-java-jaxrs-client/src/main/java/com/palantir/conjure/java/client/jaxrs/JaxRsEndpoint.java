@@ -16,7 +16,6 @@
 
 package com.palantir.conjure.java.client.jaxrs;
 
-import com.codahale.metrics.Meter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import com.google.common.base.CharMatcher;
@@ -25,6 +24,7 @@ import com.google.common.collect.Iterables;
 import com.google.common.collect.ListMultimap;
 import com.google.common.net.HttpHeaders;
 import com.palantir.conjure.java.client.jaxrs.JaxRsJakartaCompatibility.Annotations;
+import com.palantir.conjure.java.client.jaxrs.internal.BinaryBodyBuffer;
 import com.palantir.dialogue.Endpoint;
 import com.palantir.dialogue.HttpMethod;
 import com.palantir.dialogue.Request;
@@ -74,7 +74,7 @@ final class JaxRsEndpoint implements Endpoint {
             Method method,
             ObjectMapper jsonMapper,
             ObjectMapper cborMapper,
-            Meter requestBuffering) {
+            BinaryBodyBuffer requestBuffering) {
         Class<?> service = contract.service();
         serviceName = service.getSimpleName();
         version = Optional.ofNullable(service.getPackage().getImplementationVersion())
@@ -217,14 +217,16 @@ final class JaxRsEndpoint implements Endpoint {
     }
 
     private static BodyEncoder encoder(
-            Type type, String contentType, ObjectMapper jsonMapper, ObjectMapper cborMapper, Meter requestBuffering) {
+            Type type,
+            String contentType,
+            ObjectMapper jsonMapper,
+            ObjectMapper cborMapper,
+            BinaryBodyBuffer requestBuffering) {
         if (type == InputStream.class) {
             // The bytes must remain repeatable across attempts made by Dialogue.
             return value -> {
                 try (InputStream input = (InputStream) value) {
-                    byte[] bytes = input.readAllBytes();
-                    requestBuffering.mark(Math.max(1, bytes.length));
-                    return bytes;
+                    return requestBuffering.read(input);
                 }
             };
         }

@@ -16,7 +16,6 @@
 
 package com.palantir.conjure.java.client.jaxrs;
 
-import com.codahale.metrics.Meter;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,6 +25,7 @@ import com.google.common.net.HttpHeaders;
 import com.google.common.net.MediaType;
 import com.google.common.primitives.Ints;
 import com.palantir.conjure.java.api.errors.UnknownRemoteException;
+import com.palantir.conjure.java.client.jaxrs.internal.BinaryBodyBuffer;
 import com.palantir.dialogue.ConjureRuntime;
 import com.palantir.dialogue.Response;
 import com.palantir.logsafe.Preconditions;
@@ -56,7 +56,7 @@ final class JaxRsResponse {
             ConjureRuntime runtime,
             ObjectMapper jsonMapper,
             ObjectMapper cborMapper,
-            Meter responseBuffering) {
+            BinaryBodyBuffer responseBuffering) {
         this.runtime = runtime;
         rawResponse = type == Response.class;
         reader = rawResponse || type == void.class
@@ -82,7 +82,7 @@ final class JaxRsResponse {
     }
 
     private static BodyReader reader(
-            JavaType type, ObjectMapper jsonMapper, ObjectMapper cborMapper, Meter responseBuffering) {
+            JavaType type, ObjectMapper jsonMapper, ObjectMapper cborMapper, BinaryBodyBuffer responseBuffering) {
         if (type.hasRawClass(Optional.class)) {
             BodyReader inner = reader(type.containedTypeOrUnknown(0), jsonMapper, cborMapper, responseBuffering);
             return response -> response.code() == 204 ? Optional.empty() : Optional.of(inner.read(response));
@@ -96,7 +96,7 @@ final class JaxRsResponse {
         // Each endpoint has one result type. Cache its empty instance lazily for 204 and empty 200 responses.
         Supplier<Object> empty = Suppliers.memoize(() -> EmptyContainers.create(type.getRawClass(), jsonMapper));
         BodyReader body = type.hasRawClass(InputStream.class)
-                ? response -> buffer(response.body(), responseBuffering)
+                ? response -> new ByteArrayInputStream(responseBuffering.read(response.body()))
                 : contentReader(type, jsonMapper, cborMapper);
         return response -> {
             int code = response.code();
@@ -112,12 +112,6 @@ final class JaxRsResponse {
             }
             throw new SafeNullPointerException("Unexpected null body", SafeArg.of("status", code));
         };
-    }
-
-    private static InputStream buffer(InputStream input, Meter meter) throws IOException {
-        byte[] bytes = input.readAllBytes();
-        meter.mark(Math.max(1, bytes.length));
-        return new ByteArrayInputStream(bytes);
     }
 
     private static BodyReader contentReader(JavaType type, ObjectMapper jsonMapper, ObjectMapper cborMapper) {

@@ -23,6 +23,7 @@ import com.google.common.collect.ImmutableListMultimap;
 import com.google.common.collect.ListMultimap;
 import com.google.common.util.concurrent.Futures;
 import com.palantir.conjure.java.dialogue.serde.DefaultConjureRuntime;
+import com.palantir.dialogue.DialogueException;
 import com.palantir.dialogue.Response;
 import com.palantir.dialogue.ResponseAttachments;
 import com.palantir.logsafe.SafeArg;
@@ -34,6 +35,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -119,6 +121,22 @@ public final class JaxRsClientResponseBodyTest {
             assertThat(response.closed).isTrue();
             assertThat(body.readAllBytes()).isEqualTo(bytes);
         }
+    }
+
+    @Test
+    public void transportFailurePreservesTheCauseWithoutRetryingInTheProxy() {
+        AtomicInteger attempts = new AtomicInteger();
+        IOException failure = new IOException("Channel failed");
+        Service client = JaxRsClient.create(
+                Service.class,
+                (_endpoint, _request) -> {
+                    attempts.incrementAndGet();
+                    return Futures.immediateFailedFuture(failure);
+                },
+                DefaultConjureRuntime.builder().build());
+
+        assertThatThrownBy(client::value).isInstanceOf(DialogueException.class).hasCause(failure);
+        assertThat(attempts.get()).isOne();
     }
 
     private static Service client(Response response) {

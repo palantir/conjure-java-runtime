@@ -1,5 +1,5 @@
 options:
-  javaPackage: com.palantir.conjure.java.client.jaxrs
+  javaPackage: com.palantir.conjure.java.client.jaxrs.internal
   javaVisibility: packagePrivate
 namespaces:
   # Keep the historical metric name for existing dashboards.

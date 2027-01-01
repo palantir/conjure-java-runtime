@@ -1,58 +1,52 @@
 # JAX-RS client performance
 
-The current client reads JAX-RS annotations and binds each method to Dialogue at client creation.
-It removes the OpenFeign metadata and codec adapters from [#3787](https://github.com/palantir/conjure-java-runtime/pull/3787).
-The Java and Scala factories retain their signatures. See the [migration guide](../readme.md#migrating-from-feign)
-for changes to raw responses, exception handling and the public Feign adapters.
+The Java and Scala clients bind JAX-RS methods directly to Dialogue. This change removes the
+Feign 8 compatibility layer. See the [migration guide](../readme.md#migrating-from-feign) for
+changes to raw responses, exception handling and the public adapters.
 
 ## Removing the last Feign dependency
 
-The upstream baseline is `develop` at `6dea5825`. The parent is `5c8bdff7` from #3787, with direct Dialogue
-execution and OpenFeign core 13.20. The last column for each metric uses the client without either Feign
-distribution. All three revisions ran the benchmark from `accd13e9`. The creation benchmark binds a
-three-method interface to an existing channel and runtime. It excludes connection setup and socket I/O.
-Each request benchmark reuses one client across four workers.
+The upstream baseline is `develop` at `6dea5825`. The [parent draft](https://github.com/palantir/conjure-java-runtime/pull/3787)
+at `fd6a2578` uses Netflix Feign core 8.18.0 for public adapters, raw Feign responses and exceptions.
+The [second draft](https://github.com/palantir/conjure-java-runtime/pull/3788) uses the same direct
+binder without either Feign distribution. All three revisions ran the same benchmark from `accd13e9`.
 
-The runs used JMH 1.37, Corretto 21 and 25, two JVM forks per case, G1, a fixed 512 MiB heap and
-five 600 ms intervals each for warmup and measurement. The host was shared. Runs used CPUs 8–15.
-Throughput shows the mean and JMH's 99.9% confidence interval half-width. B/op is the GC profiler's
-normalized allocation. The two rightmost columns compare mean throughput. HTTP GET includes both
-the client and the local Undertow server. The other workloads run in process.
+Each revision ran the same JMH 1.37 benchmarks on Corretto 21 and 25. Four workers shared a client
+except in the creation benchmark, which binds a three-method interface to an existing channel.
+HTTP GET includes the HC5 client and the loopback Undertow server. The other calls run in process
+and include URL rendering. Runs used CPUs 8–15, two forks, G1, a fixed 512 MiB heap and five 600 ms
+intervals each for warmup and measurement. Throughput shows the mean and the half-width of the
+99.9% confidence interval. B/op is the GC profiler's normalized allocation. Ratios compare means.
 
-| JDK | Workload | develop ops/s | #3787 ops/s | No Feign ops/s | develop B/op | #3787 B/op | No Feign B/op | vs develop | vs #3787 |
+| JDK | Workload | develop ops/s | #3787 ops/s | #3788 ops/s | develop B/op | #3787 B/op | #3788 B/op | vs develop | vs #3787 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 21 | Create client | 78,200 ± 1,380 | 79,213 ± 6,876 | 205,887 ± 2,921 | 68,776 | 66,632 | 24,280 | 2.63× | 2.60× |
-| 21 | GET 204 | 1,876,686 ± 43,337 | 8,235,706 ± 420,687 | 8,602,130 ± 362,300 | 5,992 | 1,524 | 1,512 | 4.58× | 1.04× |
-| 21 | GET JSON | 580,554 ± 15,362 | 2,104,877 ± 74,627 | 2,101,289 ± 136,130 | 16,424 | 4,460 | 4,512 | 3.62× | 1.00× |
-| 21 | POST JSON | 880,075 ± 14,093 | 3,815,713 ± 177,482 | 3,829,580 ± 42,603 | 11,708 | 3,028 | 2,940 | 4.35× | 1.00× |
-| 21 | HTTP GET | 38,728 ± 995 | 46,692 ± 1,350 | 48,143 ± 2,395 | 29,672 | 15,139 | 15,144 | 1.24× | 1.03× |
-| 25 | Create client | 189,495 ± 4,770 | 92,378 ± 2,214 | 270,402 ± 4,257 | 37,036 | 60,044 | 18,824 | 1.43× | 2.93× |
-| 25 | GET 204 | 1,862,373 ± 18,740 | 6,912,927 ± 1,209,307 | 8,776,877 ± 414,624 | 5,744 | 1,540 | 1,488 | 4.71× | 1.27× |
-| 25 | GET JSON | 509,827 ± 102,116 | 2,292,204 ± 138,547 | 2,313,023 ± 41,889 | 14,960 | 4,412 | 4,476 | 4.54× | 1.01× |
-| 25 | POST JSON | 892,706 ± 27,772 | 2,531,623 ± 720,510 | 4,007,248 ± 152,659 | 11,332 | 2,696 | 2,804 | 4.49× | 1.58× |
-| 25 | HTTP GET | 41,253 ± 544 | 36,533 ± 14,577 | 51,439 ± 2,858 | 28,824 | 15,022 | 15,119 | 1.25× | 1.41× |
+| 21 | Create client | 78,200 ± 1,380 | 204,517 ± 6,478 | 208,872 ± 4,183 | 68,776 | 24,212 | 23,764 | 2.67× | 1.02× |
+| 21 | GET 204 | 1,876,686 ± 43,337 | 8,350,259 ± 428,357 | 8,566,860 ± 110,044 | 5,992 | 1,536 | 1,540 | 4.56× | 1.03× |
+| 21 | GET JSON | 580,554 ± 15,362 | 2,160,006 ± 40,898 | 2,153,863 ± 22,713 | 16,424 | 4,440 | 4,492 | 3.71× | 1.00× |
+| 21 | POST JSON | 880,075 ± 14,093 | 3,805,380 ± 112,501 | 3,872,262 ± 105,676 | 11,708 | 2,936 | 2,952 | 4.40× | 1.02× |
+| 21 | HTTP GET | 38,728 ± 995 | 48,165 ± 3,907 | 51,260 ± 2,787 | 29,672 | 15,173 | 15,110 | 1.32× | 1.06× |
+| 25 | Create client | 189,495 ± 4,770 | 249,735 ± 40,270 | 270,807 ± 2,978 | 37,036 | 18,792 | 18,792 | 1.43× | 1.08× |
+| 25 | GET 204 | 1,862,373 ± 18,740 | 8,534,915 ± 277,643 | 9,031,634 ± 621,631 | 5,744 | 1,528 | 1,432 | 4.85× | 1.06× |
+| 25 | GET JSON | 509,827 ± 102,116 | 2,122,152 ± 264,061 | 2,303,766 ± 40,464 | 14,960 | 4,424 | 4,364 | 4.52× | 1.09× |
+| 25 | POST JSON | 892,706 ± 27,772 | 3,862,915 ± 135,875 | 3,981,038 ± 35,782 | 11,332 | 2,932 | 2,880 | 4.46× | 1.03× |
+| 25 | HTTP GET | 41,253 ± 544 | 48,203 ± 2,338 | 50,372 ± 2,999 | 28,824 | 15,011 | 15,145 | 1.22× | 1.04× |
 
-The main gain over #3787 was client creation. It allocated 64% less on JDK 21 and 69% less on JDK 25.
-For request throughput, compare the intervals as well as the means. Some control measurements
-overlapped the repository build on a separate CPU set. The shared host limits comparisons,
-especially for HTTP. For example, the #3787 JDK 25 POST rate varied from 3.93 million ops/s in
-the earlier run below to 2.53 million ops/s here. Treat differences in request rate from #3787
-as estimates. These measurements do not establish a tenfold increase in production throughput.
+Compared with upstream, in-process request throughput rose 3.71–4.85× and loopback HTTP throughput
+rose 22–32%. HTTP allocation fell 47–49%. The throughput intervals for #3787 and #3788 overlap
+in all ten comparisons. The direct binding in #3787 accounts for most of the measured gain.
+Removing the compatibility layer mainly reduces dependencies and JAR size. The shared host and
+loopback workloads limit these estimates. They do not establish a tenfold gain in production.
 
-The Java client JAR and its Feign JARs totaled about 181 kB on upstream and 397 kB on #3787.
-The current Java client JAR is about 45 kB and needs no Feign JARs. These sizes exclude shared
-libraries such as Dialogue and Jackson. The local measurements do not cover network failures,
-TLS or failover. The transport policy still belongs to Dialogue.
-
-On each JDK, a separate comparison matched 3,001 generated requests to upstream with each annotation
-API alone and both together. Tests also cover inherited types, form fields, encoded paths, streamed
-responses, malformed payloads and QoS errors. The new parser handles regex quantifiers and class-level
-path constraints. It rejects conflicts between form fields and request bodies in either order.
+The Java client JAR and required Feign JARs together total about 181 kB on upstream, 189 kB
+on #3787 and 46 kB here. These sizes exclude shared dependencies such as Dialogue and Jackson.
+Both direct clients avoid creating and reparsing a URL for every call. The parser and typed codecs
+are the same in both drafts. A separate comparison matched 3,001 rendered requests to upstream
+with each annotation API alone and both together on both JDKs.
 
 ## Earlier comparison of Feign execution and direct Dialogue
 
 These measurements cover the three earlier implementations. In the following tables, Direct means
-the parent revision `5c8bdff7`, which still used OpenFeign for contract parsing.
+revision `5c8bdff7`, which still used OpenFeign for contract parsing.
 
 | Implementation | What it does | Trade-off |
 | --- | --- | --- |
@@ -131,9 +125,9 @@ These percentiles describe the local HTTP server and client together.
 | OpenFeign | 114.7 | 205.3 |
 | Direct | 80.0 | 150.8 |
 
-### Compatibility on the parent revision
+### Compatibility at `5c8bdff7`
 
-- The parent revision requires OpenFeign core 13.20 as its only provider of `feign.*`.
+- Revision `5c8bdff7` requires OpenFeign core 13.20 as its only provider of `feign.*`.
 - A separate differential run matched 3,001 requests against Netflix Feign on each JDK. It covered both
   annotation namespaces, encoded path segments, mixed path templates, repeated query values, optional
   parameters and form data. The client verifier and integration tests cover additional payloads and failures.
@@ -148,7 +142,7 @@ These percentiles describe the local HTTP server and client together.
 ## Reproduce
 
 Run from the repository root at each revision. For the current comparison, apply the benchmark-only changes from
-`4180f468` and `accd13e9` in order to the upstream baseline. For the parent, `accd13e9` already has the same
+`4180f468` and `accd13e9` in order to the upstream baseline. For the OpenFeign metadata variant, `accd13e9` already has the same
 production code as `5c8bdff7`. Select the benchmark JVM with `-jvm /path/to/bin/java`
 in the JMH arguments. Use the same CPU set, JVM and host conditions for each option.
 

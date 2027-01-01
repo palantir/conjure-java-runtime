@@ -16,11 +16,10 @@
 
 package com.palantir.conjure.java.client.jaxrs;
 
-import com.codahale.metrics.Meter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.reflect.AbstractInvocationHandler;
 import com.google.common.util.concurrent.UncheckedExecutionException;
-import com.palantir.conjure.java.client.jaxrs.FeignClientMetrics.DangerousBuffering_Direction;
+import com.palantir.conjure.java.client.jaxrs.internal.BinaryBodyBuffer;
 import com.palantir.dialogue.Channel;
 import com.palantir.dialogue.Clients;
 import com.palantir.dialogue.ConjureRuntime;
@@ -29,7 +28,6 @@ import com.palantir.dialogue.EndpointChannel;
 import com.palantir.dialogue.Response;
 import com.palantir.logsafe.Safe;
 import com.palantir.logsafe.exceptions.SafeUncheckedIoException;
-import com.palantir.tritium.metrics.registry.SharedTaggedMetricRegistries;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.InvocationHandler;
@@ -58,16 +56,8 @@ final class DialogueJaxRsClient extends AbstractInvocationHandler {
         this.channel = channel;
         this.clients = runtime.clients();
         JaxRsContract contract = new JaxRsContract(service);
-        @SuppressWarnings("deprecation") // Retain the existing buffering meters.
-        FeignClientMetrics metrics = FeignClientMetrics.of(SharedTaggedMetricRegistries.getSingleton());
-        Meter requestBuffering = metrics.dangerousBuffering()
-                .client(clientName)
-                .direction(DangerousBuffering_Direction.REQUEST)
-                .build();
-        Meter responseBuffering = metrics.dangerousBuffering()
-                .client(clientName)
-                .direction(DangerousBuffering_Direction.RESPONSE)
-                .build();
+        BinaryBodyBuffer requestBuffering = BinaryBodyBuffer.request(clientName);
+        BinaryBodyBuffer responseBuffering = BinaryBodyBuffer.response(clientName);
         for (Method method : service.getMethods()) {
             if (!Modifier.isAbstract(method.getModifiers()) || method.isSynthetic()) {
                 continue;
