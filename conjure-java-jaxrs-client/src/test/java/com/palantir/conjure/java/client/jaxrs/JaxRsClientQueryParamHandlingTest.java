@@ -69,6 +69,13 @@ public final class JaxRsClientQueryParamHandlingTest extends TestBase {
     }
 
     @Test
+    public void emptyListOmitsTheQueryParameter() throws Exception {
+        proxy.queryList(List.of());
+
+        assertThat(server.takeRequest(5, TimeUnit.SECONDS).getPath()).isEqualTo("/queryList");
+    }
+
+    @Test
     public void queryListPreservesDuplicatesAndLiteralDelimiters() throws Exception {
         proxy.queryList(List.of("a,b", "", "a,b", "a+b c", "x=y&z", "%2F", "é"));
 
