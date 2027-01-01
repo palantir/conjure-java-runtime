@@ -21,8 +21,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.palantir.conjure.java.client.jaxrs.ExtensionsWrapper.BeforeAndAfter;
 import com.palantir.conjure.java.okhttp.NoOpHostEventsSink;
-import feign.FeignException;
-import feign.Response;
+import com.palantir.dialogue.Response;
+import com.palantir.logsafe.exceptions.SafeUncheckedIoException;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
@@ -61,9 +61,12 @@ public final class JaxRsClientResponseHandlingTest extends TestBase {
                         .setChunkedBody("invalid request", 2));
 
         try (Response response = client.get()) {
-            assertThat(response.status()).isEqualTo(400);
+            assertThat(response.code()).isEqualTo(400);
             assertThat(response.headers().get("X-VALUE")).containsExactly("first", "second");
-            assertThat(new String(response.body().asInputStream().readAllBytes(), StandardCharsets.UTF_8))
+            assertThat(response.getFirstHeader("x-vAlUe")).contains("first");
+            assertThat(response.headers().get("missing")).isEmpty();
+            assertThat(response.getFirstHeader("missing")).isEmpty();
+            assertThat(new String(response.body().readAllBytes(), StandardCharsets.UTF_8))
                     .isEqualTo("invalid request");
         }
     }
@@ -74,9 +77,49 @@ public final class JaxRsClientResponseHandlingTest extends TestBase {
         server.getResource().enqueue(new MockResponse().setBody("invalid"));
         server.getResource().enqueue(new MockResponse().setBody("\"valid\""));
 
-        assertThatThrownBy(client::get).isInstanceOf(FeignException.class);
+        assertThatThrownBy(client::get).isInstanceOf(SafeUncheckedIoException.class);
         assertThat(client.getWithPrefix()).isEqualTo("value: valid");
         assertThat(server.getResource().getRequestCount()).isEqualTo(2);
+    }
+
+    @Test
+    public void decodesTextIncludingEmptyBodiesAndUtf8Charset() {
+        StringService client = client(StringService.class);
+        server.getResource()
+                .enqueue(new MockResponse()
+                        .setHeader("Content-Type", "text/plain")
+                        .setBody(""));
+        server.getResource()
+                .enqueue(new MockResponse()
+                        .setHeader("content-TYPE", "text/plain")
+                        .setBody("text"));
+        server.getResource()
+                .enqueue(new MockResponse()
+                        .setHeader("Content-Type", "text/plain; charset=utf-8")
+                        .setBody("雪"));
+
+        assertThat(client.get()).isEmpty();
+        assertThat(client.get()).isEqualTo("text");
+        assertThat(client.get()).isEqualTo("雪");
+    }
+
+    @Test
+    public void fallsBackToJsonForAbsentOrAmbiguousContentType() {
+        StringService client = client(StringService.class);
+        server.getResource().enqueue(new MockResponse().setBody("\"default\""));
+        server.getResource()
+                .enqueue(new MockResponse()
+                        .addHeader("Content-Type", "text/plain")
+                        .addHeader("content-type", "application/json")
+                        .setBody("\"multiple\""));
+        server.getResource()
+                .enqueue(new MockResponse()
+                        .setHeader("Content-Type", "application/json")
+                        .setBody("\"json\""));
+
+        assertThat(client.get()).isEqualTo("default");
+        assertThat(client.get()).isEqualTo("multiple");
+        assertThat(client.get()).isEqualTo("json");
     }
 
     @Test
@@ -144,7 +187,7 @@ public final class JaxRsClientResponseHandlingTest extends TestBase {
 
     public interface PostService {
         @POST
-        void post(@HeaderParam("Content-Type") String contentType, @HeaderParam("X-Id") String id, String body);
+        void post(@HeaderParam("content-TYPE") String contentType, @HeaderParam("X-Id") String id, String body);
     }
 
     public interface EchoService {

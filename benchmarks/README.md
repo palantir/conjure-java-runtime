@@ -1,11 +1,58 @@
 # JAX-RS client performance
 
-Use direct Dialogue calls with OpenFeign core 13.20 for contract parsing and compatibility.
-The public factory and JAX-RS annotations stay the same. The direct binding had the highest
-in-process throughput and the lowest allocation in all four workloads. These measurements
-do not establish a tenfold improvement in public API throughput.
+The current client reads JAX-RS annotations and binds each method to Dialogue at client creation.
+It removes the OpenFeign metadata and codec adapters from [#3787](https://github.com/palantir/conjure-java-runtime/pull/3787).
+The Java and Scala factories retain their signatures. See the [migration guide](../readme.md#migrating-from-feign)
+for changes to raw responses, exception handling and the public Feign adapters.
 
-## Options
+## Removing the last Feign dependency
+
+The upstream baseline is `develop` at `6dea5825`. The parent is `5c8bdff7` from #3787, with direct Dialogue
+execution and OpenFeign core 13.20. The last column for each metric uses the client without either Feign
+distribution. All three revisions ran the benchmark from `accd13e9`. The creation benchmark binds a
+three-method interface to an existing channel and runtime. It excludes connection setup and socket I/O.
+Each request benchmark reuses one client across four workers.
+
+The runs used JMH 1.37, Corretto 21 and 25, two JVM forks per case, G1, a fixed 512 MiB heap and
+five 600 ms intervals each for warmup and measurement. The host was shared. Runs used CPUs 8–15.
+Throughput shows the mean and JMH's 99.9% confidence interval half-width. B/op is the GC profiler's
+normalized allocation. The two rightmost columns compare mean throughput. HTTP GET includes both
+the client and the local Undertow server. The other workloads run in process.
+
+| JDK | Workload | develop ops/s | #3787 ops/s | No Feign ops/s | develop B/op | #3787 B/op | No Feign B/op | vs develop | vs #3787 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 21 | Create client | 78,200 ± 1,380 | 79,213 ± 6,876 | 205,887 ± 2,921 | 68,776 | 66,632 | 24,280 | 2.63× | 2.60× |
+| 21 | GET 204 | 1,876,686 ± 43,337 | 8,235,706 ± 420,687 | 8,602,130 ± 362,300 | 5,992 | 1,524 | 1,512 | 4.58× | 1.04× |
+| 21 | GET JSON | 580,554 ± 15,362 | 2,104,877 ± 74,627 | 2,101,289 ± 136,130 | 16,424 | 4,460 | 4,512 | 3.62× | 1.00× |
+| 21 | POST JSON | 880,075 ± 14,093 | 3,815,713 ± 177,482 | 3,829,580 ± 42,603 | 11,708 | 3,028 | 2,940 | 4.35× | 1.00× |
+| 21 | HTTP GET | 38,728 ± 995 | 46,692 ± 1,350 | 48,143 ± 2,395 | 29,672 | 15,139 | 15,144 | 1.24× | 1.03× |
+| 25 | Create client | 189,495 ± 4,770 | 92,378 ± 2,214 | 270,402 ± 4,257 | 37,036 | 60,044 | 18,824 | 1.43× | 2.93× |
+| 25 | GET 204 | 1,862,373 ± 18,740 | 6,912,927 ± 1,209,307 | 8,776,877 ± 414,624 | 5,744 | 1,540 | 1,488 | 4.71× | 1.27× |
+| 25 | GET JSON | 509,827 ± 102,116 | 2,292,204 ± 138,547 | 2,313,023 ± 41,889 | 14,960 | 4,412 | 4,476 | 4.54× | 1.01× |
+| 25 | POST JSON | 892,706 ± 27,772 | 2,531,623 ± 720,510 | 4,007,248 ± 152,659 | 11,332 | 2,696 | 2,804 | 4.49× | 1.58× |
+| 25 | HTTP GET | 41,253 ± 544 | 36,533 ± 14,577 | 51,439 ± 2,858 | 28,824 | 15,022 | 15,119 | 1.25× | 1.41× |
+
+The main gain over #3787 was client creation. It allocated 64% less on JDK 21 and 69% less on JDK 25.
+For request throughput, compare the intervals as well as the means. Some control measurements
+overlapped the repository build on a separate CPU set. The shared host limits comparisons,
+especially for HTTP. For example, the #3787 JDK 25 POST rate varied from 3.93 million ops/s in
+the earlier run below to 2.53 million ops/s here. Treat differences in request rate from #3787
+as estimates. These measurements do not establish a tenfold increase in production throughput.
+
+The Java client JAR and its Feign JARs totaled about 181 kB on upstream and 397 kB on #3787.
+The current Java client JAR is about 45 kB and needs no Feign JARs. These sizes exclude shared
+libraries such as Dialogue and Jackson. The local measurements do not cover network failures,
+TLS or failover. The transport policy still belongs to Dialogue.
+
+On each JDK, a separate comparison matched 3,001 generated requests to upstream with each annotation
+API alone and both together. Tests also cover inherited types, form fields, encoded paths, streamed
+responses, malformed payloads and QoS errors. The new parser handles regex quantifiers and class-level
+path constraints. It rejects conflicts between form fields and request bodies in either order.
+
+## Earlier comparison of Feign execution and direct Dialogue
+
+These measurements cover the three earlier implementations. In the following tables, Direct means
+the parent revision `5c8bdff7`, which still used OpenFeign for contract parsing.
 
 | Implementation | What it does | Trade-off |
 | --- | --- | --- |
@@ -24,10 +71,10 @@ one byte beyond it before choosing a byte-array parser. If more data arrives, th
 prefix and streams the rest. Unknown and larger lengths use the stream parser. This reduced JDK 25
 local POST allocation from 11,020 to 2,940 B/op.
 
-## Throughput and allocation
+### Throughput and allocation
 
 The baseline is `origin/develop` at `6dea5825`. Use `4180f468` to run the same production code with the
-benchmark harness, `e96b2ccb` for OpenFeign execution and the change containing this report for direct Dialogue.
+benchmark harness, `e96b2ccb` for OpenFeign execution and `5c8bdff7` for direct Dialogue.
 All use the same JMH 1.37 benchmark and a shared client with four workers. The runs used Corretto 21.0.13.1
 and 25.0.5.1 on a shared AMD EPYC 7R13 host, CPUs 8–15, G1, a 512 MiB fixed heap and two JVM forks.
 Each fork ran five 600 ms warmups and five 600 ms measurements. Throughput shows the mean and JMH's 99.9%
@@ -56,7 +103,7 @@ HTTP mean fell by 7% in that run while allocation fell by 47%. Treat the large J
 cautiously because the baseline varied substantially. These tests do not model remote links, TLS,
 retries or production queues.
 
-## Repeat HTTP measurements
+### Repeat HTTP measurements
 
 A second run used five one-second warmups and five one-second measurements per fork.
 The worker count, forks, heap and GC profiler stayed the same.
@@ -84,9 +131,9 @@ These percentiles describe the local HTTP server and client together.
 | OpenFeign | 114.7 | 205.3 |
 | Direct | 80.0 | 150.8 |
 
-## Compatibility
+### Compatibility on the parent revision
 
-- Keep only one provider of `feign.*` on the classpath. See the [migration notes](../readme.md#migrating-from-netflix-feign).
+- The parent revision requires OpenFeign core 13.20 as its only provider of `feign.*`.
 - A separate differential run matched 3,001 requests against Netflix Feign on each JDK. It covered both
   annotation namespaces, encoded path segments, mixed path templates, repeated query values, optional
   parameters and form data. The client verifier and integration tests cover additional payloads and failures.
@@ -100,7 +147,9 @@ These percentiles describe the local HTTP server and client together.
 
 ## Reproduce
 
-Run from the repository root at each revision. Select the benchmark JVM with `-jvm /path/to/bin/java`
+Run from the repository root at each revision. For the current comparison, apply the benchmark-only changes from
+`4180f468` and `accd13e9` in order to the upstream baseline. For the parent, `accd13e9` already has the same
+production code as `5c8bdff7`. Select the benchmark JVM with `-jvm /path/to/bin/java`
 in the JMH arguments. Use the same CPU set, JVM and host conditions for each option.
 
 ```sh
@@ -111,4 +160,4 @@ in the JMH arguments. Use the same CPU set, JVM and host conditions for each opt
 For the HTTP repeat, use `JaxRsClientBenchmark.httpGet`, `-w 1s` and `-r 1s`. For latency, replace
 `-prof gc` with `-bm sample -tu us` in that command. The comparison used IPv4 loopback and passed
 `--add-opens=java.base/java.lang.invoke=ALL-UNNAMED` and `--add-opens=java.base/java.net=ALL-UNNAMED`
-to all benchmark JVMs for the Netflix baseline. The new client runs without these flags.
+to all benchmark JVMs for the Netflix baseline. The current client runs without these flags.

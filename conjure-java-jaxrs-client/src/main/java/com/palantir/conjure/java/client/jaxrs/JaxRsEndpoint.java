@@ -16,47 +16,52 @@
 
 package com.palantir.conjure.java.client.jaxrs;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import com.codahale.metrics.Meter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
+import com.google.common.base.CharMatcher;
 import com.google.common.base.Splitter;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.ListMultimap;
 import com.google.common.net.HttpHeaders;
 import com.palantir.conjure.java.client.jaxrs.JaxRsJakartaCompatibility.Annotations;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.CborDelegateEncoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.EndpointNameHeaderEnrichmentContract;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.MethodHeaderEnrichmentContract;
 import com.palantir.dialogue.Endpoint;
 import com.palantir.dialogue.HttpMethod;
 import com.palantir.dialogue.Request;
 import com.palantir.dialogue.RequestBody;
 import com.palantir.dialogue.UrlBuilder;
 import com.palantir.logsafe.Preconditions;
-import com.palantir.logsafe.exceptions.SafeIllegalStateException;
-import feign.MethodMetadata;
-import feign.Param.Expander;
-import feign.RequestTemplate;
-import feign.codec.EncodeException;
-import feign.codec.Encoder;
+import com.palantir.logsafe.SafeArg;
+import com.palantir.logsafe.exceptions.SafeUncheckedIoException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.annotation.Annotation;
+import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
+import java.lang.reflect.Type;
+import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.annotation.Nullable;
 
 /** Compile the JAX-RS contract once. Dialogue receives unescaped values and encodes them exactly once. */
 final class JaxRsEndpoint implements Endpoint {
     private static final Pattern VARIABLE = Pattern.compile("\\{([^}]+)\\}");
+    // Strip regex constraints before splitting the template. They can contain slashes and quantifiers.
+    private static final Pattern PATH_VARIABLE = Pattern.compile("\\{\\s*([^:{}\\s]+)\\s*(?::(?:[^{}]|\\{[^{}]*})*)?}");
+    private static final Pattern UNESCAPED_PERCENT = Pattern.compile("%(?![0-9a-fA-F]{2})");
     private final String serviceName;
     private final String version;
     private final String endpointName;
@@ -64,140 +69,207 @@ final class JaxRsEndpoint implements Endpoint {
     private final ParameterWriter[] writers;
     private final UrlWriter[] urlWriters;
 
-    JaxRsEndpoint(MethodMetadata metadata, Encoder encoder, ObjectMapper jsonMapper, ObjectMapper cborMapper) {
-        Class<?> service = metadata.targetType();
+    JaxRsEndpoint(
+            JaxRsContract contract,
+            Method method,
+            ObjectMapper jsonMapper,
+            ObjectMapper cborMapper,
+            Meter requestBuffering) {
+        Class<?> service = contract.service();
         serviceName = service.getSimpleName();
         version = Optional.ofNullable(service.getPackage().getImplementationVersion())
                 .orElse("0.0.0");
-        endpointName = metadata.method().getName();
-        httpMethod = HttpMethod.valueOf(metadata.template().method());
+        endpointName = method.getName();
+        httpMethod = contract.httpMethod(method);
 
         List<ParameterWriter> params = new ArrayList<>();
-        List<UrlWriter> url = new ArrayList<>();
-        String path = metadata.template().path();
-        if (path.startsWith("/")) {
-            path = path.substring(1);
+        List<UrlWriter> url = pathWriters(contract.path(method));
+
+        String accept = contract.produces(method);
+        if (!accept.isEmpty()) {
+            params.add((_args, builder) -> builder.putHeaderParams(HttpHeaders.ACCEPT, accept));
         }
-        if (!path.isEmpty()) {
-            for (String segment : Splitter.on('/').split(path)) {
+
+        BodyParameters body = addParameters(contract, method, params, url);
+        if (body.index() >= 0 || !body.form().isEmpty()) {
+            Preconditions.checkState(
+                    body.index() == -1 || body.form().isEmpty(),
+                    "Cannot mix form parameters and a request body",
+                    SafeArg.of("method", method));
+            // A dynamic header sets the wire label. The existing contract encodes these requests as JSON.
+            String contentType = body.headerIndex() == -1 ? contract.consumes(method) : "application/json";
+            Type type =
+                    body.index() == -1 ? Map.class : contract.resolve(method.getGenericParameterTypes()[body.index()]);
+            BodyEncoder encoder = encoder(type, contentType, jsonMapper, cborMapper, requestBuffering);
+            params.add(bodyWriter(body, contentType, encoder));
+        }
+        writers = params.toArray(ParameterWriter[]::new);
+        urlWriters = url.toArray(UrlWriter[]::new);
+    }
+
+    private static List<UrlWriter> pathWriters(String template) {
+        String path = template;
+        List<UrlWriter> url = new ArrayList<>();
+        if (path.contains("{")) {
+            path = PATH_VARIABLE.matcher(path).replaceAll("{$1}");
+        }
+        int end = CharMatcher.anyOf("?#").indexIn(path);
+        if (end >= 0) {
+            path = path.substring(0, end);
+        }
+        if (path.length() > 1) {
+            for (String segment : Splitter.on('/').split(path.substring(1))) {
                 url.add(segmentWriter(segment));
             }
         }
-
-        String accept = firstHeader(metadata, HttpHeaders.ACCEPT, "");
-        if (!accept.isEmpty() && !accept.startsWith("{")) {
-            params.add((_args, builder) -> builder.putHeaderParams(HttpHeaders.ACCEPT, accept));
-        }
-        Map<String, Integer> form = addParameters(metadata, params, url);
-        if (metadata.bodyIndex() != null || !form.isEmpty()) {
-            params.add(bodyWriter(metadata, form, encoder, jsonMapper, cborMapper));
-        }
-        this.writers = params.toArray(ParameterWriter[]::new);
-        this.urlWriters = url.toArray(UrlWriter[]::new);
+        return url;
     }
 
-    private static Map<String, Integer> addParameters(
-            MethodMetadata metadata, List<ParameterWriter> params, List<UrlWriter> url) {
-        Parameter[] parameters = metadata.method().getParameters();
+    private record BodyParameters(int index, int headerIndex, Map<String, Integer> form) {}
+
+    private static BodyParameters addParameters(
+            JaxRsContract contract, Method method, List<ParameterWriter> params, List<UrlWriter> url) {
+        Parameter[] parameters = method.getParameters();
+        int bodyIndex = -1;
+        int contentTypeIndex = -1;
         Map<String, Integer> form = new LinkedHashMap<>();
-        metadata.indexToName().forEach((index, names) -> {
+        for (int i = 0; i < parameters.length; i++) {
+            int index = i;
             Parameter parameter = parameters[index];
-            String name = Iterables.getOnlyElement(names);
-            Expander expander = expander(metadata, index);
-            if (Annotations.PATH_PARAM.getAnnotation(parameter) != null) {
+            Annotation annotation = binding(parameter);
+            if (annotation == null) {
+                if (parameter.getType() == URI.class) {
+                    // The target URI belongs to the supplied Dialogue channel.
+                    continue;
+                }
+                Preconditions.checkState(bodyIndex == -1, "Multiple request bodies", SafeArg.of("method", method));
+                bodyIndex = index;
+                continue;
+            }
+
+            String name = JaxRsContract.name(annotation);
+            if (Annotations.PATH_PARAM.matches(annotation.annotationType())) {
+                validatePathType(contract.service(), method, index, parameter.getType());
                 params.add((args, builder) -> builder.putPathParams(
                         name,
                         Preconditions.checkNotNull(args[index], "Missing path parameter")
                                 .toString()));
-            } else if (Annotations.QUERY_PARAM.getAnnotation(parameter) != null) {
-                // Preserve the renderPath contract for custom channels. Keep query and path names distinct.
+            } else if (Annotations.QUERY_PARAM.matches(annotation.annotationType())) {
+                // Custom channels render query parameters through renderPath. Keep them separate from path values.
                 String key = "?" + index;
-                params.add((args, builder) -> writeQuery(builder, key, args[index], expander));
+                params.add((args, builder) -> writeQuery(builder, key, args[index]));
                 url.add((values, builder) -> {
                     for (String value : values.get(key)) {
                         builder.queryParam(name, value);
                     }
                 });
-            } else if (Annotations.HEADER_PARAM.getAnnotation(parameter) != null) {
-                if (includeHeader(name)) {
-                    params.add((args, builder) -> {
-                        if (args[index] != null) {
-                            builder.putHeaderParams(name, expander.expand(args[index]));
-                        }
-                    });
+            } else if (Annotations.HEADER_PARAM.matches(annotation.annotationType())) {
+                if (HttpHeaders.CONTENT_TYPE.equalsIgnoreCase(name)) {
+                    contentTypeIndex = index;
+                } else {
+                    addHeader(params, name, index);
                 }
-            } else if (Annotations.FORM_PARAM.getAnnotation(parameter) != null) {
+            } else {
                 form.put(name, index);
             }
-        });
-        return form;
+        }
+        return new BodyParameters(bodyIndex, contentTypeIndex, form);
     }
 
-    private static ParameterWriter bodyWriter(
-            MethodMetadata metadata,
-            Map<String, Integer> form,
-            Encoder encoder,
-            ObjectMapper jsonMapper,
-            ObjectMapper cborMapper) {
-        String contentType = firstHeader(metadata, HttpHeaders.CONTENT_TYPE, "application/json");
-        if (contentType.startsWith("{")) {
-            int headerIndex = metadata.indexToName().entrySet().stream()
-                    .filter(entry -> entry.getValue().stream().anyMatch(HttpHeaders.CONTENT_TYPE::equalsIgnoreCase))
-                    .findFirst()
-                    .orElseThrow()
-                    .getKey();
-            Expander expander = expander(metadata, headerIndex);
-            return (args, builder) -> {
-                Object value = args[headerIndex];
-                String header = value == null ? null : expander.expand(value);
-                encode(
-                        metadata,
-                        form,
-                        encoder,
-                        header == null || header.isEmpty() ? "application/json" : header,
-                        args,
-                        builder);
+    private static void addHeader(List<ParameterWriter> params, String name, int index) {
+        if (includeHeader(name)) {
+            params.add((args, builder) -> {
+                if (args[index] != null) {
+                    builder.putHeaderParams(name, Objects.requireNonNullElse(expand(args[index]), ""));
+                }
+            });
+        }
+    }
+
+    @Nullable
+    private static Annotation binding(Parameter parameter) {
+        Annotation result = null;
+        for (Annotation annotation : parameter.getAnnotations()) {
+            Class<? extends Annotation> type = annotation.annotationType();
+            if (Annotations.PATH_PARAM.matches(type)
+                    || Annotations.QUERY_PARAM.matches(type)
+                    || Annotations.HEADER_PARAM.matches(type)
+                    || Annotations.FORM_PARAM.matches(type)) {
+                Preconditions.checkState(
+                        result == null, "Multiple JAX-RS bindings on a parameter", SafeArg.of("parameter", parameter));
+                result = annotation;
+            }
+        }
+        return result;
+    }
+
+    private static void validatePathType(Class<?> service, Method method, int index, Class<?> type) {
+        boolean guava = type == com.google.common.base.Optional.class;
+        if (guava
+                || type == Optional.class
+                || type == OptionalInt.class
+                || type == OptionalLong.class
+                || type == OptionalDouble.class) {
+            throw new RuntimeException(String.format(
+                    "Cannot use %s Optionals with PathParams. (Class: %s, Method: %s, Param: arg%d)",
+                    guava ? "Guava" : "Java8", service.getName(), method.getName(), index));
+        }
+    }
+
+    private static BodyEncoder encoder(
+            Type type, String contentType, ObjectMapper jsonMapper, ObjectMapper cborMapper, Meter requestBuffering) {
+        if (type == InputStream.class) {
+            // The bytes must remain repeatable across attempts made by Dialogue.
+            return value -> {
+                try (InputStream input = (InputStream) value) {
+                    byte[] bytes = input.readAllBytes();
+                    requestBuffering.mark(Math.max(1, bytes.length));
+                    return bytes;
+                }
             };
         }
-        if (!form.isEmpty() || contentType.equals("text/plain") || metadata.bodyType() == InputStream.class) {
-            return (args, builder) -> encode(metadata, form, encoder, contentType, args, builder);
+        if (contentType.equals("text/plain")) {
+            if (type == byte[].class) {
+                return value -> (byte[]) value;
+            }
+            return value -> {
+                Preconditions.checkArgument(type == String.class, "Expected a String or byte[] body for text/plain");
+                return ((String) value).getBytes(StandardCharsets.UTF_8);
+            };
         }
-        ObjectMapper mapper = CborDelegateEncoder.MIME_TYPE.equals(contentType) ? cborMapper : jsonMapper;
-        ObjectWriter writer = mapper.writerFor(mapper.constructType(metadata.bodyType()));
-        int index = metadata.bodyIndex();
+        ObjectMapper mapper = "application/cbor".equals(contentType) ? cborMapper : jsonMapper;
+        ObjectWriter writer = mapper.writerFor(mapper.constructType(type));
+        return writer::writeValueAsBytes;
+    }
+
+    private static ParameterWriter bodyWriter(BodyParameters parameters, String contentType, BodyEncoder encoder) {
         return (args, builder) -> {
+            int headerIndex = parameters.headerIndex();
+            String header = headerIndex == -1 || args[headerIndex] == null ? null : expand(args[headerIndex]);
+            Object body = parameters.index() == -1
+                    ? formValues(parameters.form(), args)
+                    : Preconditions.checkNotNull(args[parameters.index()], "Body parameter must not be null");
             try {
-                Object value = Preconditions.checkNotNull(args[index], "Body parameter must not be null");
-                builder.body(new ByteArrayRequestBody(writer.writeValueAsBytes(value), contentType));
-            } catch (JsonProcessingException e) {
-                throw new EncodeException(e.getMessage(), e);
+                builder.body(new ByteArrayRequestBody(
+                        encoder.encode(body), header == null || header.isEmpty() ? contentType : header));
+            } catch (IOException e) {
+                throw new SafeUncheckedIoException("Failed to encode JAX-RS request", e);
             }
         };
     }
 
-    private static void encode(
-            MethodMetadata metadata,
-            Map<String, Integer> form,
-            Encoder encoder,
-            String contentType,
-            Object[] args,
-            Request.Builder builder) {
-        // The original encoder selects the format before any dynamic Content-Type header is resolved.
-        RequestTemplate template = new RequestTemplate()
-                .header(HttpHeaders.CONTENT_TYPE, firstHeader(metadata, HttpHeaders.CONTENT_TYPE, "application/json"));
-        if (form.isEmpty()) {
-            Object body = Preconditions.checkNotNull(args[metadata.bodyIndex()], "Body parameter must not be null");
-            encoder.encode(body, metadata.bodyType(), template);
-        } else {
-            Map<String, Object> values = new LinkedHashMap<>();
-            form.forEach((name, index) -> {
-                if (args[index] != null) {
-                    values.put(name, args[index]);
-                }
-            });
-            encoder.encode(values, Encoder.MAP_STRING_WILDCARD, template);
-        }
-        builder.body(new ByteArrayRequestBody(template.body(), contentType));
+    private static Map<String, Object> formValues(Map<String, Integer> form, Object[] args) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        form.forEach((name, index) -> {
+            if (args[index] != null) {
+                values.put(name, args[index]);
+            }
+        });
+        return values;
+    }
+
+    private interface BodyEncoder {
+        byte[] encode(Object value) throws IOException;
     }
 
     Request request(Object[] args) {
@@ -222,18 +294,18 @@ final class JaxRsEndpoint implements Endpoint {
             return (params, url) -> url.pathSegment(Iterables.getOnlyElement(params.get(name)));
         }
         if (!segment.contains("{")) {
-            String decoded = URLDecoder.decode(segment, StandardCharsets.UTF_8);
+            String decoded = decodeLiteral(segment);
             return (_params, url) -> url.pathSegment(decoded);
         }
         List<SegmentPart> parts = new ArrayList<>();
         int offset = 0;
         while (variable.find()) {
-            String prefix = URLDecoder.decode(segment.substring(offset, variable.start()), StandardCharsets.UTF_8);
+            String prefix = decodeLiteral(segment.substring(offset, variable.start()));
             String name = variable.group(1);
             parts.add((params, builder) -> builder.append(prefix).append(Iterables.getOnlyElement(params.get(name))));
             offset = variable.end();
         }
-        String suffix = URLDecoder.decode(segment.substring(offset), StandardCharsets.UTF_8);
+        String suffix = decodeLiteral(segment.substring(offset));
         return (params, url) -> {
             StringBuilder builder = new StringBuilder();
             for (SegmentPart part : parts) {
@@ -243,42 +315,53 @@ final class JaxRsEndpoint implements Endpoint {
         };
     }
 
-    private static String firstHeader(MethodMetadata metadata, String name, String fallback) {
-        return Iterables.getFirst(metadata.template().headers().getOrDefault(name, List.of()), fallback);
+    private static String decodeLiteral(String value) {
+        // Percent escapes in the annotation are already encoded. Parameter values are always literal.
+        String encoded = value.indexOf('%') < 0
+                ? value
+                : UNESCAPED_PERCENT.matcher(value).replaceAll("%25");
+        return URLDecoder.decode(encoded, StandardCharsets.UTF_8);
     }
 
     private static boolean includeHeader(String name) {
-        return !HttpHeaders.CONTENT_TYPE.equalsIgnoreCase(name)
-                && !HttpHeaders.CONTENT_LENGTH.equalsIgnoreCase(name)
-                && !MethodHeaderEnrichmentContract.METHOD_HEADER.equalsIgnoreCase(name)
-                && !EndpointNameHeaderEnrichmentContract.ENDPOINT_NAME_HEADER.equalsIgnoreCase(name);
+        return !HttpHeaders.CONTENT_LENGTH.equalsIgnoreCase(name)
+                && !"dialogue-method".equalsIgnoreCase(name)
+                && !"dialogue-endpoint-name".equalsIgnoreCase(name);
     }
 
-    private static Expander expander(MethodMetadata metadata, int index) {
-        Class<? extends Expander> type = metadata.indexToExpanderClass().get(index);
-        if (type == null) {
-            return Object::toString;
-        }
-        try {
-            return type.getDeclaredConstructor().newInstance();
-        } catch (ReflectiveOperationException e) {
-            throw new SafeIllegalStateException("Failed to instantiate parameter expander", e);
-        }
-    }
-
-    private static void writeQuery(Request.Builder builder, String key, Object value, Expander expander) {
+    private static void writeQuery(Request.Builder builder, String key, @Nullable Object value) {
         if (value instanceof Iterable<?> values) {
             for (Object element : values) {
                 if (element != null) {
-                    builder.putPathParams(key, expander.expand(element));
+                    builder.putPathParams(key, element.toString());
                 }
             }
         } else if (value != null) {
-            String expanded = expander.expand(value);
+            String expanded = expand(value);
             if (expanded != null) {
                 builder.putPathParams(key, expanded);
             }
         }
+    }
+
+    @Nullable
+    private static String expand(Object value) {
+        if (value instanceof Optional<?> optional) {
+            return Objects.toString(optional.orElse(null), null);
+        }
+        if (value instanceof com.google.common.base.Optional<?> optional) {
+            return Objects.toString(optional.orNull(), null);
+        }
+        if (value instanceof OptionalInt optional) {
+            return optional.isPresent() ? Integer.toString(optional.getAsInt()) : null;
+        }
+        if (value instanceof OptionalLong optional) {
+            return optional.isPresent() ? Long.toString(optional.getAsLong()) : null;
+        }
+        if (value instanceof OptionalDouble optional) {
+            return optional.isPresent() ? Double.toString(optional.getAsDouble()) : null;
+        }
+        return value.toString();
     }
 
     @Override

@@ -7,7 +7,6 @@ dependencies {
     api project(":client-config")
     api project(":conjure-java-legacy-clients")
     api "com.google.code.findbugs:jsr305"
-    api "io.github.openfeign:feign-core"
     api "com.palantir.dialogue:dialogue-target"
 
     implementation project(":conjure-java-annotations")
@@ -20,14 +19,12 @@ dependencies {
     implementation "com.palantir.dialogue:dialogue-apache-hc5-client"
     implementation "com.palantir.dialogue:dialogue-core"
     implementation "com.palantir.dialogue:dialogue-serde"
-    implementation 'com.palantir.safe-logging:logger'
     implementation 'com.palantir.safe-logging:safe-logging'
     implementation 'com.palantir.tritium:tritium-registry'
     implementation 'io.dropwizard.metrics:metrics-core'
 
     implementation project(":conjure-java-jackson-serialization")
     implementation "com.google.guava:guava"
-    implementation "com.github.ben-manes.caffeine:caffeine"
     testImplementation project(":conjure-java-jersey-jakarta-server")
     testImplementation project(':keystores')
     testImplementation project(':undertow-jakarta-testing')
@@ -36,6 +33,5 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter-api'
     testImplementation 'org.junit.jupiter:junit-jupiter-params'
     testImplementation "org.mockito:mockito-core"
-    testImplementation "org.mockito:mockito-junit-jupiter"
     testImplementation "com.palantir.safe-logging:preconditions-assertj"
 }

@@ -14,29 +14,18 @@
  * limitations under the License.
  */
 
-package com.palantir.conjure.java.client.jaxrs.feignimpl;
+package com.palantir.conjure.java.client.jaxrs;
 
-import static com.palantir.conjure.java.client.jaxrs.TestResponses.response;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import com.fasterxml.jackson.databind.json.JsonMapper;
-import com.google.common.collect.ImmutableMap;
-import com.google.common.collect.ImmutableSet;
-import com.google.common.net.HttpHeaders;
+import com.palantir.conjure.java.client.jaxrs.ExtensionsWrapper.BeforeAndAfter;
+import com.palantir.conjure.java.okhttp.NoOpHostEventsSink;
 import com.palantir.conjure.java.serialization.ObjectMappers;
-import feign.Response;
-import feign.codec.Decoder;
-import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.GET;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -46,25 +35,43 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
 import javax.annotation.processing.Generated;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-public class EmptyContainerDecoderTest {
+public class EmptyContainerDecoderTest extends TestBase {
 
     private static final JsonMapper mapper = ObjectMappers.newClientJsonMapper();
-    private static final Response HTTP_204 = response(204).body(new byte[] {}).build();
-    private final Decoder delegate = mock(Decoder.class);
-    private final EmptyContainerDecoder emptyContainerDecoder = new EmptyContainerDecoder(mapper, delegate);
 
-    @Test
-    public void http_200_uses_delegate_decoder() throws IOException {
-        when(delegate.decode(any(), eq(String.class))).thenReturn("text response");
-        Response http200 = response(200)
-                .headers(ImmutableMap.of(HttpHeaders.CONTENT_TYPE, ImmutableSet.of(MediaType.TEXT_PLAIN)))
-                .body("text response", StandardCharsets.UTF_8)
-                .build();
+    @RegisterExtension
+    public final BeforeAndAfter<MockWebServer> server = ExtensionsWrapper.toExtension(new MockWebServer());
 
-        emptyContainerDecoder.decode(http200, String.class);
-        verify(delegate, times(1)).decode(any(), any());
+    private Service client;
+
+    @BeforeEach
+    public void before() {
+        client = JaxRsClient.create(
+                Service.class,
+                AGENT,
+                NoOpHostEventsSink.INSTANCE,
+                createTestConfig("http://localhost:" + server.getResource().getPort()));
+        server.getResource().enqueue(new MockResponse().setResponseCode(204));
+    }
+
+    private interface Service {
+        @GET
+        Alias1 optional();
+
+        @GET
+        Alias2 optionalInt();
+
+        @GET
+        Alias3 optionalDouble();
+
+        @GET
+        AliasAlias1 nested();
     }
 
     @Test
@@ -90,30 +97,30 @@ public class EmptyContainerDecoderTest {
     }
 
     @Test
-    public void http_204_turns_empty_body_into_alias_of_OptionalEmpty() throws IOException {
-        assertThat(emptyContainerDecoder.decode(HTTP_204, Alias1.class)).isEqualTo(Alias1.of(Optional.empty()));
+    public void http_204_turns_empty_body_into_alias_of_OptionalEmpty() {
+        assertThat(client.optional()).isEqualTo(Alias1.of(Optional.empty()));
     }
 
     @Test
-    public void http_204_turns_empty_body_into_alias_of_OptionalInt() throws IOException {
-        assertThat(emptyContainerDecoder.decode(HTTP_204, Alias2.class)).isEqualTo(Alias2.of(OptionalInt.empty()));
+    public void http_204_turns_empty_body_into_alias_of_OptionalInt() {
+        assertThat(client.optionalInt()).isEqualTo(Alias2.of(OptionalInt.empty()));
     }
 
     @Test
-    public void http_204_turns_empty_body_into_alias_of_OptionalDouble() throws IOException {
-        assertThat(emptyContainerDecoder.decode(HTTP_204, Alias3.class)).isEqualTo(Alias3.of(OptionalDouble.empty()));
+    public void http_204_turns_empty_body_into_alias_of_OptionalDouble() {
+        assertThat(client.optionalDouble()).isEqualTo(Alias3.of(OptionalDouble.empty()));
     }
 
     @Test
-    public void http_204_can_handle_alias_of_alias_of_optional_string() throws IOException {
-        assertThat(emptyContainerDecoder.decode(HTTP_204, AliasAlias1.class))
-                .isEqualTo(AliasAlias1.of(Alias1.of(Optional.empty())));
+    public void http_204_can_handle_alias_of_alias_of_optional_string() {
+        assertThat(client.nested()).isEqualTo(AliasAlias1.of(Alias1.of(Optional.empty())));
     }
 
     @Test
-    public void http_204_reuses_the_same_instance_each_time() throws IOException {
-        Object first = emptyContainerDecoder.decode(HTTP_204, Alias1.class);
-        Object second = emptyContainerDecoder.decode(HTTP_204, Alias1.class);
+    public void http_204_reuses_the_same_instance_each_time() {
+        server.getResource().enqueue(new MockResponse().setResponseCode(204));
+        Object first = client.optional();
+        Object second = client.optional();
         assertThat(first).isSameAs(second);
     }
 

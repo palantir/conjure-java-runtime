@@ -14,35 +14,28 @@
  * limitations under the License.
  */
 
-package com.palantir.conjure.java.client.jaxrs.feignimpl;
+package com.palantir.conjure.java.client.jaxrs.encoding;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.verify;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.core.JsonParseException;
 import com.palantir.conjure.java.client.jaxrs.JaxRsClient;
 import com.palantir.conjure.java.client.jaxrs.TestBase;
 import com.palantir.conjure.java.okhttp.HostMetricsRegistry;
+import com.palantir.logsafe.exceptions.SafeUncheckedIoException;
 import com.palantir.undertest.UndertowServerExtension;
-import feign.RequestTemplate;
-import feign.codec.Encoder;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
-@ExtendWith(MockitoExtension.class)
-public final class InputStreamDelegateEncoderTest extends TestBase {
-    @Mock
-    private Encoder delegate;
-
-    private final RequestTemplate requestTemplate = new RequestTemplate();
-
-    private Encoder inputStreamDelegateEncoder;
+public final class BinaryAndTextDecodingTest extends TestBase {
 
     @RegisterExtension
     public static final UndertowServerExtension undertow = GuavaTestServer.createUndertow();
@@ -51,37 +44,36 @@ public final class InputStreamDelegateEncoderTest extends TestBase {
 
     @BeforeEach
     public void before() {
-        inputStreamDelegateEncoder = new InputStreamDelegateEncoder(delegate);
-
         String endpointUri = "http://localhost:" + undertow.getLocalPort();
         service = JaxRsClient.create(
                 GuavaTestServer.TestService.class, AGENT, new HostMetricsRegistry(), createTestConfig(endpointUri));
     }
 
-    @Test
-    public void testEncodesAsInputStream() throws Exception {
-        byte[] object = bytes("data");
-
-        inputStreamDelegateEncoder.encode(new ByteArrayInputStream(object), InputStream.class, requestTemplate);
-        assertThat(requestTemplate.body()).isEqualTo(object);
+    @ParameterizedTest
+    @ValueSource(strings = {"bytes", "", "雪"})
+    public void decodesInputStreamEvenWhenContentTypeIsText(String value) throws IOException {
+        try (InputStream decoded = service.writeInputStream(value)) {
+            assertThat(decoded.readAllBytes()).isEqualTo(value.getBytes(StandardCharsets.UTF_8));
+        }
     }
 
     @Test
-    public void testUsesDelegateWithNonInputStreamBodyType() throws Exception {
-        String data = "data";
-
-        inputStreamDelegateEncoder.encode(data, String.class, requestTemplate);
-        verify(delegate).encode(data, String.class, requestTemplate);
+    public void encodesInputStreamWithoutJsonEscaping() {
+        String value = "bytes";
+        assertThat(service.readInputStream(new ByteArrayInputStream(value.getBytes(StandardCharsets.UTF_8))))
+                .isEqualTo(value);
     }
 
     @Test
-    public void testStandardClientsUseByteArrayDelegateEncoder() {
-        String data = "bytes";
-        assertThat(service.readInputStream(new ByteArrayInputStream(bytes(data))))
-                .isEqualTo(data);
+    public void decodesTextAndRejectsMissingRequiredValues() {
+        assertThat(service.getString("string")).isEqualTo("string");
+        assertThatThrownBy(() -> service.getString(null)).isInstanceOf(NullPointerException.class);
     }
 
-    private static byte[] bytes(String text) {
-        return text.getBytes(StandardCharsets.UTF_8);
+    @Test
+    public void rejectsPlainTextWhenTheServerDeclaresJson() {
+        assertThatThrownBy(() -> service.getJsonString("foo"))
+                .isInstanceOf(SafeUncheckedIoException.class)
+                .hasCauseInstanceOf(JsonParseException.class);
     }
 }

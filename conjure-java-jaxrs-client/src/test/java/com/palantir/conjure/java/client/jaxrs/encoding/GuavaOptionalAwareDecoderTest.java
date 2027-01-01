@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package com.palantir.conjure.java.client.jaxrs.feignimpl;
+package com.palantir.conjure.java.client.jaxrs.encoding;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -23,33 +23,33 @@ import com.google.common.collect.ImmutableMap;
 import com.palantir.conjure.java.api.errors.RemoteException;
 import com.palantir.conjure.java.client.jaxrs.JaxRsClient;
 import com.palantir.conjure.java.client.jaxrs.TestBase;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.Java8TestServer.TestService;
 import com.palantir.conjure.java.okhttp.HostMetricsRegistry;
 import com.palantir.undertest.UndertowServerExtension;
 import java.nio.file.Paths;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-public final class Java8OptionalAwareDecoderTest extends TestBase {
+public final class GuavaOptionalAwareDecoderTest extends TestBase {
 
     @RegisterExtension
-    public static final UndertowServerExtension undertow = Java8TestServer.createUndertow();
+    public static final UndertowServerExtension undertow = GuavaTestServer.createUndertow();
 
-    private Java8TestServer.TestService service;
+    private GuavaTestServer.TestService service;
 
     @BeforeEach
     public void before() {
         String endpointUri = "http://localhost:" + undertow.getLocalPort();
-        service =
-                JaxRsClient.create(TestService.class, AGENT, new HostMetricsRegistry(), createTestConfig(endpointUri));
+        service = JaxRsClient.create(
+                GuavaTestServer.TestService.class, AGENT, new HostMetricsRegistry(), createTestConfig(endpointUri));
     }
 
     @Test
     public void testOptional() {
-        assertThat(service.getOptional("something")).hasValue(ImmutableMap.of("something", "something"));
-        assertThat(service.getOptional(null)).isEmpty();
+        assertThat(service.getOptional("something"))
+                .isEqualTo(com.google.common.base.Optional.of(ImmutableMap.of("something", "something")));
+        assertThat(service.getOptional(null))
+                .isEqualTo(com.google.common.base.Optional.<ImmutableMap<String, String>>absent());
     }
 
     @Test
@@ -94,7 +94,7 @@ public final class Java8OptionalAwareDecoderTest extends TestBase {
     }
 
     @Test
-    public void testOptionalThrowsFordidden() {
+    public void testOptionalThrowsForbbbden() {
         assertThatThrownBy(() -> service.getOptionalThrowsForbidden(null))
                 .isInstanceOfSatisfying(RemoteException.class, e -> {
                     assertThat(e.getMessage())
@@ -105,17 +105,43 @@ public final class Java8OptionalAwareDecoderTest extends TestBase {
 
     @Test
     public void testOptionalString() {
-        assertThat(service.getOptionalString(null)).isEmpty();
-        assertThat(service.getOptionalString("foo")).hasValue("foo");
+        assertThat(service.getOptionalString(null)).isEqualTo(com.google.common.base.Optional.absent());
+        assertThat(service.getOptionalString("foo")).isEqualTo(com.google.common.base.Optional.of("foo"));
     }
 
     @Test
     public void testComplexType() {
-        Java8ComplexType value = new Java8ComplexType(
-                Optional.of(new Java8ComplexType(Optional.empty(), Optional.empty(), Paths.get("bar"))),
-                Optional.of("baz"),
+        GuavaOptionalComplexType value = new GuavaOptionalComplexType(
+                com.google.common.base.Optional.of(new GuavaOptionalComplexType(
+                        com.google.common.base.Optional.absent(),
+                        com.google.common.base.Optional.absent(),
+                        Paths.get("bar").getFileName())),
+                com.google.common.base.Optional.of("baz"),
+                Paths.get("foo").getFileName());
+        assertThat(service.getGuavaComplexType(value)).isEqualTo(value);
+    }
+
+    @Test
+    public void testCborResponse() {
+        GuavaOptionalComplexType value = new GuavaOptionalComplexType(
+                com.google.common.base.Optional.of(new GuavaOptionalComplexType(
+                        com.google.common.base.Optional.absent(),
+                        com.google.common.base.Optional.absent(),
+                        Paths.get("bar"))),
+                com.google.common.base.Optional.of("baz"),
                 Paths.get("foo"));
-        // Hint: set breakpoint in Feign's SynchronousMethodHandler#executeAndDecode to inspect serialized parameter.
-        assertThat(service.getJava8ComplexType(value)).isEqualTo(value);
+        assertThat(service.getCborResponse(value)).isEqualTo(value);
+    }
+
+    @Test
+    public void testCborRequest() {
+        GuavaOptionalComplexType value = new GuavaOptionalComplexType(
+                com.google.common.base.Optional.of(new GuavaOptionalComplexType(
+                        com.google.common.base.Optional.absent(),
+                        com.google.common.base.Optional.absent(),
+                        Paths.get("bar"))),
+                com.google.common.base.Optional.of("baz"),
+                Paths.get("foo"));
+        assertThat(service.postCborRequest(value)).isEqualTo(value);
     }
 }
