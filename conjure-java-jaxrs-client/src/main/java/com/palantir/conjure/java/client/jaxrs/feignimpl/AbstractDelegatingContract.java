@@ -17,13 +17,16 @@
 package com.palantir.conjure.java.client.jaxrs.feignimpl;
 
 import feign.Contract;
+import feign.Feign;
 import feign.MethodMetadata;
 import java.lang.reflect.Method;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Base class that provides the structure for a delegating {@link Contract}. Delegates the initial
- * {@link #parseAndValidateMetadata(Class)} call to the wrapped Contract and then calls {@link #processMetadata(Class,
+ * {@link #parseAndValidatateMetadata(Class)} call to the wrapped Contract and then calls {@link #processMetadata(Class,
  * Method, MethodMetadata)} on all of the methods that have metadata from the initial call.
  */
 abstract class AbstractDelegatingContract implements Contract {
@@ -34,18 +37,24 @@ abstract class AbstractDelegatingContract implements Contract {
         this.delegate = delegate;
     }
 
-    /** @deprecated Use {@link #parseAndValidateMetadata(Class)}. Kept for clients compiled against Feign 8. */
-    @Deprecated
-    public final List<MethodMetadata> parseAndValidatateMetadata(Class<?> targetType) {
-        return parseAndValidateMetadata(targetType);
-    }
-
     @Override
-    public final List<MethodMetadata> parseAndValidateMetadata(Class<?> targetType) {
-        List<MethodMetadata> mdList = delegate.parseAndValidateMetadata(targetType);
+    public final List<MethodMetadata> parseAndValidatateMetadata(Class<?> targetType) {
+        List<MethodMetadata> mdList = delegate.parseAndValidatateMetadata(targetType);
 
-        for (MethodMetadata metadata : mdList) {
-            processMetadata(targetType, metadata.method(), metadata);
+        Map<String, MethodMetadata> methodMetadataByConfigKey = new LinkedHashMap<String, MethodMetadata>();
+        for (MethodMetadata md : mdList) {
+            methodMetadataByConfigKey.put(md.configKey(), md);
+        }
+
+        for (Method method : targetType.getMethods()) {
+            if (method.getDeclaringClass() == Object.class) {
+                continue;
+            }
+            String configKey = Feign.configKey(targetType, method);
+            MethodMetadata metadata = methodMetadataByConfigKey.get(configKey);
+            if (metadata != null) {
+                processMetadata(targetType, method, metadata);
+            }
         }
 
         return mdList;

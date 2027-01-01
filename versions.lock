@@ -42,6 +42,8 @@ com.google.j2objc:j2objc-annotations:3.1 (1 constraints: b809f1a0)
 
 com.netflix.concurrency-limits:concurrency-limits-core:0.2.2 (1 constraints: 0605f335)
 
+com.netflix.feign:feign-core:8.18.0 (1 constraints: 43056b3b)
+
 com.palantir.conjure.java:conjure-lib:8.107.0 (3 constraints: fc25dcac)
 
 com.palantir.conjure.java.api:errors:2.85.0 (5 constraints: fe449db4)
@@ -110,8 +112,6 @@ com.thoughtworks.paranamer:paranamer:2.8.3 (1 constraints: dc154900)
 
 io.dropwizard.metrics:metrics-core:4.2.40 (6 constraints: fb579b22)
 
-io.github.openfeign:feign-core:13.20 (1 constraints: 0a050636)
-
 jakarta.activation:jakarta.activation-api:2.1.3 (1 constraints: 8f0f4a91)
 
 jakarta.annotation:jakarta.annotation-api:2.1.1 (4 constraints: f4368043)
@@ -171,6 +171,8 @@ org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10 (1 constraints: e210ffd2)
 org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10 (3 constraints: eb27efa7)
 
 org.jspecify:jspecify:1.0.1 (21 constraints: fc50453f)
+
+org.jvnet:animal-sniffer-annotation:1.0 (1 constraints: f20b95eb)
 
 org.mpierce.metrics.reservoir:hdrhistogram-metrics-reservoir:1.1.3 (1 constraints: 0d10f991)
 

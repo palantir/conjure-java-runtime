@@ -1,11 +1,57 @@
 # JAX-RS client performance
 
-Use direct Dialogue calls with OpenFeign core 13.20 for contract parsing and compatibility.
-The public factory and JAX-RS annotations stay the same. The direct binding had the highest
-in-process throughput and the lowest allocation in all four workloads. These measurements
-do not establish a tenfold improvement in public API throughput.
+The client reads JAX-RS annotations at creation time and binds each method to a Dialogue channel.
+It passes values to Dialogue for URL encoding and uses the configured Jackson mappers directly.
+The public Feign 8 adapters still work. Calls use Feign types only for legacy raw responses and
+exceptions. See [Feign 8 compatibility](../readme.md#feign-8-compatibility).
 
-## Options
+## Direct binding with Feign 8 compatibility
+
+The baseline is `develop` at `6dea5825`. The OpenFeign metadata column uses `5c8bdff7`, which already
+called Dialogue directly but parsed contracts and used fallback codecs through OpenFeign 13.20.
+The Feign 8 compatibility column uses the direct annotation parser and codecs in this change.
+Neither direct client uses the Feign invocation or retry loop.
+
+Each revision ran the same JMH 1.37 benchmarks on Corretto 21 and 25. Four workers shared a client
+except in the creation benchmark, which binds a three-method interface to an existing channel.
+HTTP GET includes the HC5 client and the loopback Undertow server. The other calls run in process
+and include URL rendering. Runs used CPUs 8–15, two forks, G1, a fixed 512 MiB heap and five 600 ms
+intervals each for warmup and measurement. Throughput shows the mean and the half-width of the
+99.9% confidence interval. B/op is the GC profiler's normalized allocation. Ratios compare means.
+
+| JDK | Workload | develop ops/s | OpenFeign metadata ops/s | Feign 8 compatibility ops/s | develop B/op | OpenFeign metadata B/op | Feign 8 compatibility B/op | vs develop | vs OpenFeign metadata |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 21 | Create client | 78,200 ± 1,380 | 79,213 ± 6,876 | 204,517 ± 6,478 | 68,776 | 66,632 | 24,212 | 2.62× | 2.58× |
+| 21 | GET 204 | 1,876,686 ± 43,337 | 8,235,706 ± 420,687 | 8,350,259 ± 428,357 | 5,992 | 1,524 | 1,536 | 4.45× | 1.01× |
+| 21 | GET JSON | 580,554 ± 15,362 | 2,104,877 ± 74,627 | 2,160,006 ± 40,898 | 16,424 | 4,460 | 4,440 | 3.72× | 1.03× |
+| 21 | POST JSON | 880,075 ± 14,093 | 3,815,713 ± 177,482 | 3,805,380 ± 112,501 | 11,708 | 3,028 | 2,936 | 4.32× | 1.00× |
+| 21 | HTTP GET | 38,728 ± 995 | 46,692 ± 1,350 | 48,165 ± 3,907 | 29,672 | 15,139 | 15,173 | 1.24× | 1.03× |
+| 25 | Create client | 189,495 ± 4,770 | 92,378 ± 2,214 | 249,735 ± 40,270 | 37,036 | 60,044 | 18,792 | 1.32× | 2.70× |
+| 25 | GET 204 | 1,862,373 ± 18,740 | 6,912,927 ± 1,209,307 | 8,534,915 ± 277,643 | 5,744 | 1,540 | 1,528 | 4.58× | 1.23× |
+| 25 | GET JSON | 509,827 ± 102,116 | 2,292,204 ± 138,547 | 2,122,152 ± 264,061 | 14,960 | 4,412 | 4,424 | 4.16× | 0.93× |
+| 25 | POST JSON | 892,706 ± 27,772 | 2,531,623 ± 720,510 | 3,862,915 ± 135,875 | 11,332 | 2,696 | 2,932 | 4.33× | 1.53× |
+| 25 | HTTP GET | 41,253 ± 544 | 36,533 ± 14,577 | 48,203 ± 2,338 | 28,824 | 15,022 | 15,011 | 1.17× | 1.32× |
+
+Against upstream, the direct client processed 3.72–4.58× as many in-process calls per second.
+Loopback HTTP throughput increased 24% on JDK 21 and 17% on JDK 25. HTTP allocation fell 48–49%.
+These measurements do not establish a tenfold improvement in production throughput.
+
+The largest consistent change from the OpenFeign metadata variant was client creation. The client
+bound methods 2.58–2.70× as fast and allocated 64–69% less per client. The JSON GET confidence
+intervals overlap on both JDKs. The host was shared and some earlier controls ran alongside a
+build on other CPUs. The JDK 25 POST and HTTP controls in particular varied between runs.
+Use the rates as estimates. The benchmarks exclude TLS, packet loss, remote latency and failover.
+
+Both direct variants avoid creating and reparsing a URL on every request. Maintaining the JAX-RS
+parser and codecs here adds compatibility work. The new parser handles regex quantifiers and rejects
+ambiguous parameter bindings before the first call. A separate comparison checked 3,001 generated
+requests with each annotation API alone and both together. Tests cover error mapping, response
+ownership, concurrent calls and incorrectly declared content lengths.
+
+## Earlier comparison of Feign execution and direct Dialogue
+
+These measurements cover the three earlier implementations. In the following tables, Direct means
+revision `5c8bdff7`, which still used OpenFeign for contract parsing.
 
 | Implementation | What it does | Trade-off |
 | --- | --- | --- |
@@ -24,10 +70,10 @@ one byte beyond it before choosing a byte-array parser. If more data arrives, th
 prefix and streams the rest. Unknown and larger lengths use the stream parser. This reduced JDK 25
 local POST allocation from 11,020 to 2,940 B/op.
 
-## Throughput and allocation
+### Throughput and allocation
 
 The baseline is `origin/develop` at `6dea5825`. Use `4180f468` to run the same production code with the
-benchmark harness, `e96b2ccb` for OpenFeign execution and the change containing this report for direct Dialogue.
+benchmark harness, `e96b2ccb` for OpenFeign execution and `5c8bdff7` for direct Dialogue.
 All use the same JMH 1.37 benchmark and a shared client with four workers. The runs used Corretto 21.0.13.1
 and 25.0.5.1 on a shared AMD EPYC 7R13 host, CPUs 8–15, G1, a 512 MiB fixed heap and two JVM forks.
 Each fork ran five 600 ms warmups and five 600 ms measurements. Throughput shows the mean and JMH's 99.9%
@@ -56,7 +102,7 @@ HTTP mean fell by 7% in that run while allocation fell by 47%. Treat the large J
 cautiously because the baseline varied substantially. These tests do not model remote links, TLS,
 retries or production queues.
 
-## Repeat HTTP measurements
+### Repeat HTTP measurements
 
 A second run used five one-second warmups and five one-second measurements per fork.
 The worker count, forks, heap and GC profiler stayed the same.
@@ -84,9 +130,9 @@ These percentiles describe the local HTTP server and client together.
 | OpenFeign | 114.7 | 205.3 |
 | Direct | 80.0 | 150.8 |
 
-## Compatibility
+### Compatibility at `5c8bdff7`
 
-- Keep only one provider of `feign.*` on the classpath. See the [migration notes](../readme.md#migrating-from-netflix-feign).
+- Revision `5c8bdff7` requires OpenFeign core 13.20 as its only provider of `feign.*`.
 - A separate differential run matched 3,001 requests against Netflix Feign on each JDK. It covered both
   annotation namespaces, encoded path segments, mixed path templates, repeated query values, optional
   parameters and form data. The client verifier and integration tests cover additional payloads and failures.
@@ -100,7 +146,9 @@ These percentiles describe the local HTTP server and client together.
 
 ## Reproduce
 
-Run from the repository root at each revision. Select the benchmark JVM with `-jvm /path/to/bin/java`
+Run from the repository root at each revision. For the current comparison, apply the benchmark-only changes from
+`4180f468` and `accd13e9` in order to the upstream baseline. For the OpenFeign metadata variant, `accd13e9` already has the same
+production code as `5c8bdff7`. Select the benchmark JVM with `-jvm /path/to/bin/java`
 in the JMH arguments. Use the same CPU set, JVM and host conditions for each option.
 
 ```sh
@@ -111,4 +159,4 @@ in the JMH arguments. Use the same CPU set, JVM and host conditions for each opt
 For the HTTP repeat, use `JaxRsClientBenchmark.httpGet`, `-w 1s` and `-r 1s`. For latency, replace
 `-prof gc` with `-bm sample -tu us` in that command. The comparison used IPv4 loopback and passed
 `--add-opens=java.base/java.lang.invoke=ALL-UNNAMED` and `--add-opens=java.base/java.net=ALL-UNNAMED`
-to all benchmark JVMs for the Netflix baseline. The new client runs without these flags.
+to all benchmark JVMs for the Netflix baseline. The current client runs without these flags.

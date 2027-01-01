@@ -16,7 +16,6 @@
 
 package com.palantir.conjure.java.client.jaxrs.feignimpl;
 
-import static com.palantir.conjure.java.client.jaxrs.TestResponses.response;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.common.collect.ArrayListMultimap;
@@ -30,7 +29,7 @@ import com.palantir.conjure.java.api.errors.QosReason.DueTo;
 import com.palantir.conjure.java.api.errors.QosReason.RetryHint;
 import com.palantir.conjure.java.api.errors.QosReasons;
 import feign.Response;
-import feign.codec.DefaultErrorDecoder;
+import feign.codec.ErrorDecoder;
 import jakarta.ws.rs.core.HttpHeaders;
 import java.time.Duration;
 import java.util.Collection;
@@ -42,14 +41,14 @@ public final class QosErrorDecoderTest {
     private static final String methodKey = "method";
 
     static QosErrorDecoder decoder() {
-        return new QosErrorDecoder(new DefaultErrorDecoder());
+        return new QosErrorDecoder(new ErrorDecoder.Default());
     }
 
     @Test
     public void http_429_throw_qos_throttle() {
         QosReason expected = QosReason.builder().reason("client-qos-response").build();
         Map<String, Collection<String>> headers = headersFor(expected);
-        Response response = response(429).headers(headers).body(new byte[0]).build();
+        Response response = Response.create(429, "too many requests", headers, new byte[0]);
         assertThat(decoder().decode(methodKey, response))
                 .isInstanceOfSatisfying(QosException.Throttle.class, throttle -> {
                     assertThat(throttle.getRetryAfter()).isEmpty();
@@ -65,7 +64,7 @@ public final class QosErrorDecoderTest {
                 .retryHint(RetryHint.DO_NOT_RETRY)
                 .build();
         Map<String, Collection<String>> headers = headersFor(expected);
-        Response response = response(429).headers(headers).body(new byte[0]).build();
+        Response response = Response.create(429, "too many requests", headers, new byte[0]);
         assertThat(decoder().decode(methodKey, response))
                 .isInstanceOfSatisfying(QosException.Throttle.class, throttle -> {
                     assertThat(throttle.getRetryAfter()).isEmpty();
@@ -76,7 +75,7 @@ public final class QosErrorDecoderTest {
     @Test
     public void http_429_throw_qos_throttle_with_retry_after() {
         Map<String, Collection<String>> headers = ImmutableMap.of(HttpHeaders.RETRY_AFTER, ImmutableList.of("5"));
-        Response response = response(429).headers(headers).body(new byte[0]).build();
+        Response response = Response.create(429, "too many requests", headers, new byte[0]);
         assertThat(decoder().decode(methodKey, response))
                 .isInstanceOfSatisfying(
                         QosException.Throttle.class,
@@ -87,7 +86,7 @@ public final class QosErrorDecoderTest {
     public void http_503_throw_qos_unavailable() {
         QosReason expected = QosReason.builder().reason("client-qos-response").build();
         Map<String, Collection<String>> headers = headersFor(expected);
-        Response response = response(503).headers(headers).body(new byte[0]).build();
+        Response response = Response.create(503, "unavailable", headers, new byte[0]);
         assertThat(decoder().decode(methodKey, response))
                 .isInstanceOfSatisfying(
                         QosException.Unavailable.class,
@@ -102,7 +101,7 @@ public final class QosErrorDecoderTest {
                 .retryHint(RetryHint.DO_NOT_RETRY)
                 .build();
         Map<String, Collection<String>> headers = headersFor(expected);
-        Response response = response(503).headers(headers).body(new byte[0]).build();
+        Response response = Response.create(503, "unavailable", headers, new byte[0]);
         assertThat(decoder().decode(methodKey, response))
                 .isInstanceOfSatisfying(
                         QosException.Unavailable.class,

@@ -20,15 +20,17 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
 import com.google.common.net.HttpHeaders;
 import feign.RequestTemplate;
-import feign.codec.DefaultEncoder;
 import feign.codec.EncodeException;
 import feign.codec.Encoder;
 import java.lang.reflect.Type;
 import java.util.Collection;
 
-/** Use {@link DefaultEncoder} for text/plain requests and the supplied encoder for other media types. */
+/**
+ * Delegates to a {@link feign.codec.Encoder.Default} if the response has a Content-Type of text/plain, or falls back to
+ * the given delegate otherwise.
+ */
 public final class TextDelegateEncoder implements Encoder {
-    private static final Encoder defaultEncoder = new DefaultEncoder();
+    private static final Encoder defaultEncoder = new Encoder.Default();
 
     private final Encoder delegate;
 

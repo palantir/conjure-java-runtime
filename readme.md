@@ -52,19 +52,24 @@ The `JaxRsClient#create` factory comes in two flavours: one for creating immutab
 `ClientConfiguration`, and one for creating mutable clients whose configuration (e.g., server URLs, timeouts, SSL
 configuration, etc.) changes when the underlying `ClientConfiguration` changes.
 
-### Migrating from Netflix Feign
+### Feign 8 compatibility
 
-`JaxRsClient.create` still accepts both `javax.ws.rs` and `jakarta.ws.rs` interfaces. The client uses
-[OpenFeign](https://github.com/OpenFeign/feign) to read the contract once. It binds each method to a Dialogue
-endpoint. Dialogue handles URL encoding, connections, timeouts, retries and failover.
+`JaxRsClient.create` and `JaxRsScalaClient.create` read `javax.ws.rs` and `jakarta.ws.rs` annotations
+and bind each method directly to Dialogue. Dialogue handles URL encoding, connections, timeouts,
+retries and failover. The client uses the configured Jackson mappers for JSON and CBOR.
 
-Remove direct or transitive `com.netflix.feign` dependencies before upgrading. Both Feign distributions provide
-classes under `feign.*`, so combining them can cause linkage errors. If your code uses Feign APIs directly,
-compile it against `io.github.openfeign:feign-core`. Use `Response.builder()` for raw responses and
-`Contract.parseAndValidateMetadata` for contracts. The client uses its own Jackson mappers and no longer
-depends on `feign-jackson`.
+The public adapters and raw `feign.Response` return type still use `com.netflix.feign:feign-core:8.18.0`.
+Do not combine it with OpenFeign. Both libraries define `feign.*`. The client no longer depends on
+`feign-jackson`. If your application imports that library, declare it directly.
 
-See the [JAX-RS benchmark results and trade-offs](benchmarks/README.md).
+To prepare for removal of Feign, use the factories above and return `com.palantir.dialogue.Response`
+for raw endpoints. Read the status with `code()`, headers with `getFirstHeader(name)` and the body
+with `body()`. Close raw responses with try-with-resources on every status code. A raw Dialogue response
+streams the body once. A raw Feign response can still buffer small bodies for repeat reads. Typed
+`InputStream` parameters and return values buffer the entire payload.
+
+Use one binding annotation per parameter. Methods that combine a request body and form fields fail at
+client creation. See the [JAX-RS benchmark results and trade-offs](benchmarks/README.md).
 
 ## conjure-java-jersey-server
 Provides Dropwizard/Jersey configuration for handling conjure types, and also exception mappers for translating common
@@ -173,7 +178,7 @@ Provides utilities for relaying service errors across service boundaries (see be
 
 # API Contract
 
-conjure-java-runtime makes the following opinionated customizations to the standard Dropwizard/Feign behavior.
+conjure-java-runtime makes the following opinionated customizations to the standard Dropwizard and Dialogue behavior.
 
 #### Object serialization/deserialization
 

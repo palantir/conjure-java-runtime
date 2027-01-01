@@ -19,27 +19,26 @@ package com.palantir.conjure.java.client.jaxrs;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.reflect.AbstractInvocationHandler;
 import com.google.common.util.concurrent.UncheckedExecutionException;
+import com.palantir.conjure.java.client.jaxrs.internal.BinaryBodyBuffer;
 import com.palantir.dialogue.Channel;
 import com.palantir.dialogue.Clients;
 import com.palantir.dialogue.ConjureRuntime;
 import com.palantir.dialogue.Deserializer;
 import com.palantir.dialogue.EndpointChannel;
 import com.palantir.dialogue.Response;
-import feign.Contract;
-import feign.MethodMetadata;
+import com.palantir.logsafe.Safe;
 import feign.RetryableException;
-import feign.codec.Decoder;
-import feign.codec.Encoder;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Bind one Dialogue endpoint per method, without a Feign proxy, HTTP layer or retry loop. */
+/** Bind each JAX-RS method to one Dialogue endpoint when creating the proxy. */
 final class DialogueJaxRsClient extends AbstractInvocationHandler {
     private final Class<?> service;
     private final Channel channel;
@@ -50,22 +49,27 @@ final class DialogueJaxRsClient extends AbstractInvocationHandler {
             Class<?> service,
             Channel channel,
             ConjureRuntime runtime,
-            Contract contract,
-            Encoder encoder,
-            Decoder decoder,
+            @Safe String clientName,
             ObjectMapper jsonMapper,
             ObjectMapper cborMapper) {
         this.service = service;
         this.channel = channel;
         this.clients = runtime.clients();
-        for (MethodMetadata method : contract.parseAndValidateMetadata(service)) {
-            JaxRsEndpoint endpoint = new JaxRsEndpoint(method, encoder, jsonMapper, cborMapper);
-            methods.put(
-                    method.method(),
-                    new Binding(
-                            endpoint,
-                            clients.bind(channel, endpoint),
-                            new JaxRsResponse(method, runtime, decoder, jsonMapper)));
+        JaxRsContract contract = new JaxRsContract(service);
+        BinaryBodyBuffer requestBuffering = BinaryBodyBuffer.request(clientName);
+        BinaryBodyBuffer responseBuffering = BinaryBodyBuffer.response(clientName);
+        for (Method method : service.getMethods()) {
+            if (!Modifier.isAbstract(method.getModifiers()) || method.isSynthetic()) {
+                continue;
+            }
+            JaxRsEndpoint endpoint = new JaxRsEndpoint(contract, method, jsonMapper, cborMapper, requestBuffering);
+            JaxRsResponse response = new JaxRsResponse(
+                    contract.resolve(method.getGenericReturnType()),
+                    runtime,
+                    jsonMapper,
+                    cborMapper,
+                    responseBuffering);
+            methods.put(method, new Binding(endpoint, clients.bind(channel, endpoint), response));
         }
     }
 
@@ -89,8 +93,7 @@ final class DialogueJaxRsClient extends AbstractInvocationHandler {
                     clients.callBlocking(binding.channel(), binding.endpoint().request(args), RawResponse.INSTANCE);
         } catch (UncheckedExecutionException e) {
             if (e.getCause() instanceof IOException cause) {
-                feign.Request request = binding.response().request();
-                throw new RetryableException(-1, "I/O error executing request", request.httpMethod(), cause, request);
+                throw new RetryableException("I/O error executing JAX-RS request", cause, null);
             }
             throw e;
         }

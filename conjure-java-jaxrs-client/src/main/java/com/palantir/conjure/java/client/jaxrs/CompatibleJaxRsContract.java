@@ -18,19 +18,14 @@ package com.palantir.conjure.java.client.jaxrs;
 import com.google.common.base.Strings;
 import com.google.common.net.HttpHeaders;
 import com.palantir.conjure.java.client.jaxrs.JaxRsJakartaCompatibility.Annotations;
-import com.palantir.dialogue.HttpMethod;
 import com.palantir.logsafe.Preconditions;
 import com.palantir.logsafe.SafeArg;
-import com.palantir.logsafe.exceptions.SafeIllegalArgumentException;
 import com.palantir.logsafe.exceptions.SafeIllegalStateException;
 import feign.Contract;
 import feign.MethodMetadata;
-import feign.Request;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
 import javax.annotation.Nullable;
 
 /**
@@ -40,27 +35,6 @@ import javax.annotation.Nullable;
  * We have modified the implementation to handle both jaxrs and jakarta annotations, easing migrations.
  */
 public final class CompatibleJaxRsContract extends Contract.BaseContract {
-
-    /** @deprecated Use {@link #parseAndValidateMetadata(Class)}. Kept for clients compiled against Feign 8. */
-    @Deprecated
-    public List<MethodMetadata> parseAndValidatateMetadata(Class<?> targetType) {
-        return parseAndValidateMetadata(targetType);
-    }
-
-    /** @deprecated Use {@link #parseAndValidateMetadata(Class)}. Kept for clients compiled against Feign 8. */
-    @Deprecated
-    public MethodMetadata parseAndValidatateMetadata(Method method) {
-        return parseAndValidateMetadata(method.getDeclaringClass(), method);
-    }
-
-    /** @deprecated Kept for clients compiled against Feign 8. Use the request template directly. */
-    @Deprecated
-    @SuppressWarnings("ProtectedMembersInFinalClass") // Preserve the inherited Feign 8 signature.
-    protected Collection<String> addTemplatedParam(@Nullable Collection<String> values, String name) {
-        Collection<String> result = values == null ? new ArrayList<>() : values;
-        result.add("{" + name + "}");
-        return result;
-    }
 
     @Override
     protected void processAnnotationOnClass(MethodMetadata data, Class<?> clz) {
@@ -76,8 +50,7 @@ public final class CompatibleJaxRsContract extends Contract.BaseContract {
                 // Strip off any trailing slashes, since the template has already had slashes appropriately added
                 pathValue = pathValue.substring(0, pathValue.length() - 1);
             }
-            String inheritedPath = data.template().path();
-            data.template().uri("/".equals(inheritedPath) ? pathValue : pathValue + inheritedPath);
+            data.template().insert(0, pathValue);
         }
         Annotation consumes = Annotations.CONSUMES.getAnnotation(clz);
         if (consumes != null) {
@@ -101,18 +74,7 @@ public final class CompatibleJaxRsContract extends Contract.BaseContract {
                     SafeArg.of("method", method.getName()),
                     SafeArg.of("existingMethod", data.template().method()),
                     SafeArg.of("newMethod", httpValue));
-            try {
-                HttpMethod methodValue =
-                        HttpMethod.valueOf(Preconditions.checkNotNull(httpValue, "Unexpected null HttpMethod value"));
-                data.template().method(Request.HttpMethod.valueOf(methodValue.name()));
-            } catch (IllegalArgumentException e) {
-                throw new SafeIllegalArgumentException(
-                        "Unsupported HTTP method",
-                        e,
-                        SafeArg.of("class", data.targetType().getSimpleName()),
-                        SafeArg.of("method", method.getName()),
-                        SafeArg.of("httpMethod", httpValue));
-            }
+            data.template().method(Preconditions.checkNotNull(httpValue, "Unexpected null HttpMethod value"));
         } else if (Annotations.PATH.matches(annotationType)) {
             String pathValue = Strings.emptyToNull(getAnnotationValue(methodAnnotation));
             Preconditions.checkState(
@@ -123,7 +85,7 @@ public final class CompatibleJaxRsContract extends Contract.BaseContract {
             // jax-rs allows whitespace around the param name, as well as an optional regex. The contract should
             // strip these out appropriately.
             pathValue = pathValue.replaceAll("\\{\\s*(.+?)\\s*(:.+?)?\\}", "\\{$1\\}");
-            data.template().uri(pathValue, true);
+            data.template().append(pathValue);
         } else if (Annotations.PRODUCES.matches(annotationType)) {
             handleProducesAnnotation(data, methodAnnotation, "method " + method.getName());
         } else if (Annotations.CONSUMES.matches(annotationType)) {
@@ -136,7 +98,7 @@ public final class CompatibleJaxRsContract extends Contract.BaseContract {
         String clientAccepts =
                 serverProduces == null || serverProduces.length == 0 ? null : Strings.emptyToNull(serverProduces[0]);
         Preconditions.checkState(clientAccepts != null, "Produces.value() was empty", SafeArg.of("target", name));
-        data.template().removeHeader(HttpHeaders.ACCEPT); // remove any previous produces
+        data.template().header(HttpHeaders.ACCEPT, (String) null); // remove any previous produces
         data.template().header(HttpHeaders.ACCEPT, clientAccepts);
     }
 
@@ -145,7 +107,7 @@ public final class CompatibleJaxRsContract extends Contract.BaseContract {
         String clientProduces =
                 serverConsumes == null || serverConsumes.length == 0 ? null : Strings.emptyToNull(serverConsumes[0]);
         Preconditions.checkState(clientProduces != null, "Consumes.value() was empty", SafeArg.of("target", name));
-        data.template().removeHeader(HttpHeaders.CONTENT_TYPE); // remove any previous consumes
+        data.template().header(HttpHeaders.CONTENT_TYPE, (String) null); // remove any previous consumes
         data.template().header(HttpHeaders.CONTENT_TYPE, clientProduces);
     }
 
@@ -169,7 +131,9 @@ public final class CompatibleJaxRsContract extends Contract.BaseContract {
                         Strings.emptyToNull(name) != null,
                         "QueryParam.value() was empty on parameter",
                         SafeArg.of("paramIndex", paramIndex));
-                data.template().query(name, "{" + name + "}");
+                Collection<String> query =
+                        addTemplatedParam(data.template().queries().get(name), name);
+                data.template().query(name, query);
                 nameParam(data, name, paramIndex);
                 isHttpParam = true;
             } else if (Annotations.HEADER_PARAM.matches(annotationType)) {
@@ -178,7 +142,9 @@ public final class CompatibleJaxRsContract extends Contract.BaseContract {
                         Strings.emptyToNull(name) != null,
                         "HeaderParam.value() was empty on parameter",
                         SafeArg.of("paramIndex", paramIndex));
-                data.template().header(name, "{" + name + "}");
+                Collection<String> header =
+                        addTemplatedParam(data.template().headers().get(name), name);
+                data.template().header(name, header);
                 nameParam(data, name, paramIndex);
                 isHttpParam = true;
             } else if (Annotations.FORM_PARAM.matches(annotationType)) {

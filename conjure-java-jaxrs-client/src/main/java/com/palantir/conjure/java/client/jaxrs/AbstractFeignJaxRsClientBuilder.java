@@ -22,18 +22,6 @@ import com.palantir.conjure.java.annotations.JaxRsClient;
 import com.palantir.conjure.java.annotations.JaxRsServer;
 import com.palantir.conjure.java.api.config.service.UserAgent;
 import com.palantir.conjure.java.client.config.ClientConfiguration;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.CborDelegateDecoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.CborDelegateEncoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.EmptyContainerDecoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.GuavaOptionalAwareContract;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.GuavaOptionalAwareDecoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.InputStreamDelegateDecoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.InputStreamDelegateEncoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.Java8OptionalAwareContract;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.Java8OptionalAwareDecoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.NeverReturnNullDecoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.TextDelegateDecoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.TextDelegateEncoder;
 import com.palantir.conjure.java.dialogue.serde.DefaultConjureRuntime;
 import com.palantir.conjure.java.okhttp.HostEventsSink;
 import com.palantir.dialogue.Channel;
@@ -44,9 +32,6 @@ import com.palantir.logsafe.Preconditions;
 import com.palantir.logsafe.Safe;
 import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.exceptions.SafeIllegalArgumentException;
-import feign.Contract;
-import feign.codec.Decoder;
-import feign.codec.Encoder;
 
 /** Not meant to be implemented outside of this library. */
 abstract class AbstractFeignJaxRsClientBuilder {
@@ -103,43 +88,7 @@ abstract class AbstractFeignJaxRsClientBuilder {
         verifyClientUsageAnnotations(serviceClass);
         return Reflection.newProxy(
                 serviceClass,
-                new DialogueJaxRsClient(
-                        serviceClass,
-                        channel,
-                        runtime,
-                        createContract(),
-                        createEncoder(clientNameForLogging, jsonMapper, cborMapper),
-                        createDecoder(clientNameForLogging, jsonMapper, cborMapper),
-                        jsonMapper,
-                        cborMapper));
-    }
-
-    private static Contract createContract() {
-        Contract contract = new CompatibleJaxRsContract();
-        contract = new GuavaOptionalAwareContract(contract);
-        return new Java8OptionalAwareContract(contract);
-    }
-
-    private static Decoder createDecoder(
-            @Safe String clientNameForLogging, ObjectMapper jsonMapper, ObjectMapper cborMapper) {
-        Decoder decoder = new ConjureFeignJacksonDecoder(jsonMapper);
-        decoder = new CborDelegateDecoder(cborMapper, decoder);
-        decoder = new TextDelegateDecoder(decoder);
-        decoder = new InputStreamDelegateDecoder(clientNameForLogging, decoder);
-        decoder = new EmptyContainerDecoder(jsonMapper, decoder);
-        decoder = new GuavaOptionalAwareDecoder(decoder);
-        decoder = new Java8OptionalAwareDecoder(decoder);
-        decoder = new NeverReturnNullDecoder(decoder);
-        return decoder;
-    }
-
-    private static Encoder createEncoder(
-            @Safe String clientNameForLogging, ObjectMapper jsonMapper, ObjectMapper cborMapper) {
-        Encoder encoder = new ConjureFeignJacksonEncoder(jsonMapper);
-        encoder = new CborDelegateEncoder(cborMapper, encoder);
-        encoder = new TextDelegateEncoder(encoder);
-        encoder = new InputStreamDelegateEncoder(clientNameForLogging, encoder);
-        return encoder;
+                new DialogueJaxRsClient(serviceClass, channel, runtime, clientNameForLogging, jsonMapper, cborMapper));
     }
 
     private static void verifyClientUsageAnnotations(Class<?> serviceClass) {

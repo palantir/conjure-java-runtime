@@ -16,7 +16,6 @@
 
 package com.palantir.conjure.java.client.jaxrs.feignimpl;
 
-import static com.palantir.conjure.java.client.jaxrs.TestResponses.response;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -69,10 +68,7 @@ public final class TextDelegateDecoderTest extends TestBase {
     @Test
     public void testUsesStringDecoderWithTextPlain() throws Exception {
         headers.put(HttpHeaders.CONTENT_TYPE, ImmutableSet.of(MediaType.TEXT_PLAIN));
-        Response response = response(200)
-                .headers(headers)
-                .body("text response", StandardCharsets.UTF_8)
-                .build();
+        Response response = Response.create(200, "OK", headers, "text response", StandardCharsets.UTF_8);
         Object decodedObject = textDelegateDecoder.decode(response, String.class);
 
         assertThat(decodedObject).isEqualTo("text response");
@@ -90,10 +86,7 @@ public final class TextDelegateDecoderTest extends TestBase {
     @Test
     public void testUsesStringDecoderWithTextPlainAndCharset() throws Exception {
         headers.put(HttpHeaders.CONTENT_TYPE, ImmutableSet.of(MediaType.TEXT_PLAIN + "; charset=utf-8"));
-        Response response = response(200)
-                .headers(headers)
-                .body("text response", StandardCharsets.UTF_8)
-                .build();
+        Response response = Response.create(200, "OK", headers, "text response", StandardCharsets.UTF_8);
 
         Object decodedObject = textDelegateDecoder.decode(response, String.class);
 
@@ -104,10 +97,7 @@ public final class TextDelegateDecoderTest extends TestBase {
     @Test
     public void testUsesStringDecoderWithTextPlainWithWeirdHeaderCapitalization() throws Exception {
         headers.put("content-TYPE", ImmutableSet.of(MediaType.TEXT_PLAIN));
-        Response response = response(200)
-                .headers(headers)
-                .body("text response", StandardCharsets.UTF_8)
-                .build();
+        Response response = Response.create(200, "OK", headers, "text response", StandardCharsets.UTF_8);
         Object decodedObject = textDelegateDecoder.decode(response, String.class);
 
         assertThat(decodedObject).isEqualTo("text response");
@@ -117,7 +107,7 @@ public final class TextDelegateDecoderTest extends TestBase {
     @Test
     public void testReturnsEmptyStringForNullResponseBodyWithTextPlain() throws Exception {
         headers.put(HttpHeaders.CONTENT_TYPE, ImmutableSet.of(MediaType.TEXT_PLAIN));
-        Response response = response(200).headers(headers).build();
+        Response response = Response.create(200, "OK", headers, null, StandardCharsets.UTF_8);
         Object decodedObject = textDelegateDecoder.decode(response, String.class);
 
         assertThat(decodedObject).isEqualTo("");
@@ -127,7 +117,7 @@ public final class TextDelegateDecoderTest extends TestBase {
     @Test
     public void testUsesDelegateWithNoHeader() throws Exception {
         when(delegate.decode(any(), any())).thenReturn(DELEGATE_RESPONSE);
-        Response response = response(200).headers(headers).body(new byte[0]).build();
+        Response response = Response.create(200, "OK", headers, new byte[0]);
         Object decodedObject = textDelegateDecoder.decode(response, String.class);
 
         assertThat(decodedObject).isEqualTo(DELEGATE_RESPONSE);
@@ -137,7 +127,7 @@ public final class TextDelegateDecoderTest extends TestBase {
     public void testUsesDelegateWithComplexHeader() throws Exception {
         headers.put(HttpHeaders.CONTENT_TYPE, ImmutableSet.of(MediaType.TEXT_PLAIN, MediaType.APPLICATION_JSON));
         when(delegate.decode(any(), any())).thenReturn(DELEGATE_RESPONSE);
-        Response response = response(200).headers(headers).body(new byte[0]).build();
+        Response response = Response.create(200, "OK", headers, new byte[0]);
         Object decodedObject = textDelegateDecoder.decode(response, String.class);
 
         assertThat(decodedObject).isEqualTo(DELEGATE_RESPONSE);
@@ -147,7 +137,7 @@ public final class TextDelegateDecoderTest extends TestBase {
     public void testUsesDelegateWithNonTextContentType() throws Exception {
         headers.put(HttpHeaders.CONTENT_TYPE, ImmutableSet.of(MediaType.APPLICATION_JSON));
         when(delegate.decode(any(), any())).thenReturn(DELEGATE_RESPONSE);
-        Response response = response(200).headers(headers).body(new byte[0]).build();
+        Response response = Response.create(200, "OK", headers, new byte[0]);
         Object decodedObject = textDelegateDecoder.decode(response, String.class);
 
         assertThat(decodedObject).isEqualTo(DELEGATE_RESPONSE);

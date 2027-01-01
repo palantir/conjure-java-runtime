@@ -16,175 +16,157 @@
 
 package com.palantir.conjure.java.client.jaxrs;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
-import com.google.common.collect.Multimap;
-import com.google.common.collect.Multimaps;
+import com.google.common.base.Suppliers;
 import com.google.common.net.HttpHeaders;
+import com.google.common.net.MediaType;
 import com.google.common.primitives.Ints;
-import com.google.common.reflect.TypeToken;
 import com.palantir.conjure.java.api.errors.UnknownRemoteException;
+import com.palantir.conjure.java.client.jaxrs.internal.BinaryBodyBuffer;
 import com.palantir.dialogue.ConjureRuntime;
 import com.palantir.dialogue.Response;
-import feign.FeignException;
-import feign.MethodMetadata;
-import feign.Request;
+import com.palantir.logsafe.Preconditions;
+import com.palantir.logsafe.SafeArg;
+import com.palantir.logsafe.exceptions.SafeNullPointerException;
 import feign.codec.DecodeException;
-import feign.codec.Decoder;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.Reader;
 import java.io.SequenceInputStream;
 import java.lang.reflect.Type;
 import java.nio.charset.Charset;
-import java.util.Map;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.function.Supplier;
 import javax.annotation.Nullable;
 
+/** The response decoder for one bound JAX-RS method. */
 final class JaxRsResponse {
     private static final int MAX_BUFFER_SIZE = 8192;
+
     private final ConjureRuntime runtime;
-    private final Decoder decoder;
-    private final Type type;
-    private final Request.HttpMethod method;
-    private final String path;
+    private final boolean rawResponse;
+    private final boolean legacyResponse;
+    private final BodyReader reader;
 
-    @Nullable
-    private final ObjectReader reader;
-
-    JaxRsResponse(MethodMetadata metadata, ConjureRuntime runtime, Decoder decoder, ObjectMapper jsonMapper) {
+    JaxRsResponse(
+            Type type,
+            ConjureRuntime runtime,
+            ObjectMapper jsonMapper,
+            ObjectMapper cborMapper,
+            BinaryBodyBuffer responseBuffering) {
         this.runtime = runtime;
-        this.decoder = decoder;
-        type = metadata.returnType();
-        method = Request.HttpMethod.valueOf(metadata.template().method());
-        path = metadata.template().path();
-        Class<?> raw = TypeToken.of(type).getRawType();
-        reader = raw == void.class
-                        || raw == feign.Response.class
-                        || raw == InputStream.class
-                        || raw == Optional.class
-                        || raw == com.google.common.base.Optional.class
-                ? null
-                : jsonMapper.readerFor(jsonMapper.constructType(type));
+        rawResponse = type == Response.class;
+        legacyResponse = type == feign.Response.class;
+        reader = rawResponse || legacyResponse || type == void.class
+                ? _response -> null
+                : reader(jsonMapper.constructType(type), jsonMapper, cborMapper, responseBuffering);
     }
 
     Object deserialize(Response response) {
-        int code = response.code();
-        if (type == feign.Response.class) {
-            return rawResponse(response);
+        if (rawResponse) {
+            // The caller owns the response for all status codes, including errors.
+            return response;
+        }
+        if (legacyResponse) {
+            return LegacyFeignResponse.adapt(response);
         }
         try (response) {
+            int code = response.code();
             if (code < 200 || code >= 300) {
                 runtime.bodySerDe().emptyBodyDeserializer().deserialize(response);
                 throw new UnknownRemoteException(code, "<unknown>");
             }
-            if (type == void.class) {
-                return null;
-            }
             try {
-                return decode(response);
-            } catch (FeignException e) {
-                throw e;
+                return reader.read(response);
             } catch (IOException | RuntimeException e) {
-                throw new DecodeException(code, e.getMessage(), request(), e);
+                throw new DecodeException(e.getMessage(), e);
             }
         }
     }
 
-    private Object decode(Response response) throws IOException {
-        if (reader != null && response.code() == 200 && isJson(response)) {
-            // Most responses can be deserialized without adapting or copying their headers.
-            Object result = ConjureFeignJacksonDecoder.read(reader, response.body(), contentLength(response));
+    private static BodyReader reader(
+            JavaType type, ObjectMapper jsonMapper, ObjectMapper cborMapper, BinaryBodyBuffer responseBuffering) {
+        if (type.hasRawClass(Optional.class)) {
+            BodyReader inner = reader(type.containedTypeOrUnknown(0), jsonMapper, cborMapper, responseBuffering);
+            return response -> response.code() == 204 ? Optional.empty() : Optional.of(inner.read(response));
+        }
+        if (type.hasRawClass(com.google.common.base.Optional.class)) {
+            BodyReader inner = reader(type.containedTypeOrUnknown(0), jsonMapper, cborMapper, responseBuffering);
+            return response -> response.code() == 204
+                    ? com.google.common.base.Optional.absent()
+                    : com.google.common.base.Optional.of(inner.read(response));
+        }
+        // Each endpoint has one result type. Cache its empty instance lazily for 204 and empty 200 responses.
+        Supplier<Object> empty = Suppliers.memoize(() -> EmptyContainers.create(type.getRawClass(), jsonMapper));
+        BodyReader body = type.hasRawClass(InputStream.class)
+                ? response -> new ByteArrayInputStream(responseBuffering.read(response.body()))
+                : contentReader(type, jsonMapper, cborMapper);
+        return response -> {
+            int code = response.code();
+            if (code == 204) {
+                return empty.get();
+            }
+            Object result = body.read(response);
             if (result != null) {
                 return result;
             }
-            // Retain empty container and alias handling for null and empty JSON responses.
-            return decoder.decode(responseBuilder(response).build(), type);
-        }
-        return decoder.decode(responseBuilder(response).body(new Body(response)).build(), type);
-    }
-
-    private static boolean isJson(Response response) {
-        return response.getFirstHeader(HttpHeaders.CONTENT_TYPE)
-                .orElse("application/json")
-                .startsWith("application/json");
-    }
-
-    @Nullable
-    private static Integer contentLength(Response response) {
-        return response.getFirstHeader(HttpHeaders.CONTENT_LENGTH)
-                .map(Ints::tryParse)
-                .orElse(null);
-    }
-
-    private feign.Response rawResponse(Response response) {
-        boolean stream = false;
-        try {
-            Body body = new Body(response);
-            Integer length = body.length();
-            if (length != null && length >= 0 && length <= MAX_BUFFER_SIZE) {
-                // Bound the read even if the advertised length is incorrect. Leave larger responses to the caller.
-                byte[] prefix = body.asInputStream().readNBytes(length + 1);
-                if (prefix.length <= length) {
-                    return responseBuilder(response).body(prefix).build();
-                }
-                body = new Body(
-                        response, new SequenceInputStream(new ByteArrayInputStream(prefix), body.asInputStream()));
+            if (code == 200) {
+                return empty.get();
             }
-            feign.Response result = responseBuilder(response).body(body).build();
-            stream = true;
-            return result;
-        } catch (IOException e) {
-            throw new DecodeException(response.code(), e.getMessage(), request(), e);
-        } finally {
-            if (!stream) {
-                response.close();
+            throw new SafeNullPointerException("Unexpected null body", SafeArg.of("status", code));
+        };
+    }
+
+    private static BodyReader contentReader(JavaType type, ObjectMapper jsonMapper, ObjectMapper cborMapper) {
+        ObjectReader json = jsonMapper.readerFor(type);
+        Supplier<ObjectReader> cbor = Suppliers.memoize(() -> cborMapper.readerFor(type));
+        return response -> {
+            String contentType =
+                    response.getFirstHeader(HttpHeaders.CONTENT_TYPE).orElse("");
+            // Multiple or unrecognized content types fall back to JSON.
+            if (contentType.startsWith("text/plain")
+                    && response.headers().get(HttpHeaders.CONTENT_TYPE).size() == 1) {
+                Preconditions.checkState(
+                        type.hasRawClass(String.class), "Expected a String return type for text/plain");
+                Charset charset = contentType.indexOf(';') < 0
+                        ? StandardCharsets.UTF_8
+                        : MediaType.parse(contentType).charset().or(StandardCharsets.UTF_8);
+                return new String(response.body().readAllBytes(), charset);
             }
-        }
+            ObjectReader selected = contentType.startsWith("application/cbor")
+                            && response.headers().get(HttpHeaders.CONTENT_TYPE).size() == 1
+                    ? cbor.get()
+                    : json;
+            Integer length = response.getFirstHeader(HttpHeaders.CONTENT_LENGTH)
+                    .map(Ints::tryParse)
+                    .orElse(null);
+            try (JsonParser parser = parser(selected, response.body(), length)) {
+                return parser.nextToken() == null ? null : selected.readValue(parser);
+            }
+        };
     }
 
-    private feign.Response.Builder responseBuilder(Response response) {
-        return feign.Response.builder()
-                .request(request())
-                .status(response.code())
-                .headers(Multimaps.asMap((Multimap<String, String>) response.headers()));
+    private static JsonParser parser(ObjectReader reader, InputStream input, @Nullable Integer length)
+            throws IOException {
+        // Jackson can skip the 8 KiB InputStreamReader buffer for small byte arrays.
+        if (length != null && length >= 0 && length <= MAX_BUFFER_SIZE) {
+            byte[] bytes = new byte[length + 1];
+            int read = input.readNBytes(bytes, 0, bytes.length);
+            if (read <= length) {
+                return reader.createParser(bytes, 0, read);
+            }
+            // A custom channel can understate the content length. Replay the prefix without truncating the payload.
+            return reader.createParser(new SequenceInputStream(new ByteArrayInputStream(bytes), input));
+        }
+        return reader.createParser(input);
     }
 
-    Request request() {
-        // OpenFeign requires a request on every response. Use the template to avoid disclosing parameter values.
-        return Request.create(method, "dialogue://feign" + path, Map.of(), Request.Body.empty(), null);
-    }
-
-    private record Body(Response response, InputStream input) implements feign.Response.Body {
-        Body(Response response) {
-            this(response, response.body());
-        }
-
-        @Override
-        public Integer length() {
-            return contentLength(response);
-        }
-
-        @Override
-        public boolean isRepeatable() {
-            return false;
-        }
-
-        @Override
-        public InputStream asInputStream() {
-            return input;
-        }
-
-        @Override
-        public Reader asReader(Charset charset) {
-            return new InputStreamReader(asInputStream(), charset);
-        }
-
-        @Override
-        public void close() {
-            response.close();
-        }
+    private interface BodyReader {
+        @Nullable
+        Object read(Response response) throws IOException;
     }
 }

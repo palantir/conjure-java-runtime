@@ -16,7 +16,6 @@
 
 package com.palantir.conjure.java.client.jaxrs.feignimpl;
 
-import static com.palantir.conjure.java.client.jaxrs.TestResponses.response;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -37,6 +36,7 @@ import feign.codec.Decoder;
 import jakarta.ws.rs.core.MediaType;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -51,17 +51,19 @@ import org.junit.jupiter.api.Test;
 public class EmptyContainerDecoderTest {
 
     private static final JsonMapper mapper = ObjectMappers.newClientJsonMapper();
-    private static final Response HTTP_204 = response(204).body(new byte[] {}).build();
+    private static final Response HTTP_204 = Response.create(204, "No Content", Collections.emptyMap(), new byte[] {});
     private final Decoder delegate = mock(Decoder.class);
     private final EmptyContainerDecoder emptyContainerDecoder = new EmptyContainerDecoder(mapper, delegate);
 
     @Test
     public void http_200_uses_delegate_decoder() throws IOException {
         when(delegate.decode(any(), eq(String.class))).thenReturn("text response");
-        Response http200 = response(200)
-                .headers(ImmutableMap.of(HttpHeaders.CONTENT_TYPE, ImmutableSet.of(MediaType.TEXT_PLAIN)))
-                .body("text response", StandardCharsets.UTF_8)
-                .build();
+        Response http200 = Response.create(
+                200,
+                "OK",
+                ImmutableMap.of(HttpHeaders.CONTENT_TYPE, ImmutableSet.of(MediaType.TEXT_PLAIN)),
+                "text response",
+                StandardCharsets.UTF_8);
 
         emptyContainerDecoder.decode(http200, String.class);
         verify(delegate, times(1)).decode(any(), any());
@@ -118,7 +120,7 @@ public class EmptyContainerDecoderTest {
     }
 
     @Generated("com.palantir.conjure.java.types.AliasGenerator")
-    private static final class Alias1 {
+    public static final class Alias1 {
         private final Optional<String> value;
 
         private Alias1(Optional<String> value) {
@@ -153,7 +155,7 @@ public class EmptyContainerDecoderTest {
     }
 
     @Generated("com.palantir.conjure.java.types.AliasGenerator")
-    private static final class Alias2 {
+    public static final class Alias2 {
         private final OptionalInt value;
 
         private Alias2(OptionalInt value) {
@@ -188,7 +190,7 @@ public class EmptyContainerDecoderTest {
     }
 
     @Generated("com.palantir.conjure.java.types.AliasGenerator")
-    private static final class Alias3 {
+    public static final class Alias3 {
         private final OptionalDouble value;
 
         private Alias3(OptionalDouble value) {
@@ -223,7 +225,7 @@ public class EmptyContainerDecoderTest {
     }
 
     @Generated("com.palantir.conjure.java.types.AliasGenerator")
-    private static final class AliasAlias1 {
+    public static final class AliasAlias1 {
         private final Alias1 value;
 
         private AliasAlias1(Alias1 value) {
