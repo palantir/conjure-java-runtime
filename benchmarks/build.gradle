@@ -1,0 +1,32 @@
+versionsLock {
+    testProject()
+}
+
+dependencies {
+    implementation project(':conjure-java-jaxrs-client')
+    implementation project(':client-config')
+    implementation project(':keystores')
+    implementation 'com.google.guava:guava'
+    implementation 'com.palantir.conjure.java.api:service-config'
+    implementation 'com.palantir.dialogue:dialogue-apache-hc5-client'
+    implementation 'com.palantir.dialogue:dialogue-core'
+    implementation 'com.palantir.dialogue:dialogue-serde'
+    implementation 'com.palantir.dialogue:dialogue-target'
+    implementation 'io.undertow:undertow-core'
+    implementation 'jakarta.ws.rs:jakarta.ws.rs-api'
+    implementation 'org.openjdk.jmh:jmh-core'
+    annotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess'
+}
+
+def configureJmh = {
+    mainClass = 'org.openjdk.jmh.Main'
+    classpath = sourceSets.main.runtimeClasspath
+}
+
+tasks.register('jmh', JavaExec, configureJmh)
+
+tasks.register('checkJmh', JavaExec, configureJmh).configure {
+    group = 'verification'
+    description = 'Exercise each benchmark once and fail on errors.'
+    args '-bm', 'ss', '-wi', '0', '-i', '1', '-f', '0', '-foe', 'true'
+}
