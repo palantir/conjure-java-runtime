@@ -200,6 +200,8 @@ io.undertow:undertow-servlet-jakarta:2.2.20.Final (1 constraints: 50071361)
 
 jakarta.servlet:jakarta.servlet-api:5.0.0 (2 constraints: 1015bdac)
 
+javax.ws.rs:javax.ws.rs-api:2.1.1 (1 constraints: 0605f935)
+
 junit:junit:4.13.2 (1 constraints: 690fa77c)
 
 net.bytebuddy:byte-buddy:1.18.17 (2 constraints: ce167f55)

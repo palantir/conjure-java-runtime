@@ -73,6 +73,12 @@ public final class JaxRsClientQueryParamHandlingTest extends TestBase {
     }
 
     @Test
+    public void nullElementRetainsItsPositionInTheQueryList() throws Exception {
+        proxy.queryList(Arrays.asList("a", null, "b"));
+        assertThat(server.takeRequest(5, TimeUnit.SECONDS).getPath()).isEqualTo("/queryList?req=a&req=null&req=b");
+    }
+
+    @Test
     public void repeatedQueryParameterNamesPreserveBothArguments() throws Exception {
         proxy.queryPair("first", "second");
 

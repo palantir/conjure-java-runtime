@@ -27,9 +27,11 @@ import com.palantir.conjure.java.okhttp.HostMetricsRegistry;
 import com.palantir.undertest.UndertowServerExtension;
 import feign.Response;
 import feign.codec.Decoder;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -63,6 +65,24 @@ public final class InputStreamDelegateDecoderTest extends TestBase {
         InputStream decoded = (InputStream) inputStreamDelegateDecoder.decode(response, InputStream.class);
 
         assertThat(new String(decoded.readAllBytes(), StandardCharsets.UTF_8)).isEqualTo(data);
+    }
+
+    @Test
+    public void closeFailureDoesNotDiscardDecodedBytes() throws IOException {
+        byte[] data = bytes("data");
+        AtomicBoolean closed = new AtomicBoolean();
+        InputStream input = new ByteArrayInputStream(data) {
+            @Override
+            public void close() throws IOException {
+                closed.set(true);
+                throw new IOException("close failed");
+            }
+        };
+        Response response = Response.create(200, "OK", ImmutableMap.of(), input, data.length);
+        try (InputStream decoded = (InputStream) inputStreamDelegateDecoder.decode(response, InputStream.class)) {
+            assertThat(closed).isTrue();
+            assertThat(decoded.readAllBytes()).isEqualTo(data);
+        }
     }
 
     @Test
