@@ -50,8 +50,8 @@ public final class InputStreamDelegateEncoder implements Encoder {
     @Deprecated
     public void encode(Object object, Type bodyType, RequestTemplate template) throws EncodeException {
         if (bodyType.equals(InputStream.class)) {
-            try (InputStream input = (InputStream) object) {
-                template.body(buffer.read(input), StandardCharsets.UTF_8);
+            try {
+                template.body(buffer.readAndClose((InputStream) object), StandardCharsets.UTF_8);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }

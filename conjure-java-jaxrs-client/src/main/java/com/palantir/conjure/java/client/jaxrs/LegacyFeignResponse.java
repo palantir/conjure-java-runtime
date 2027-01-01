@@ -47,15 +47,17 @@ final class LegacyFeignResponse {
             Map<String, Collection<String>> headers = Multimaps.asMap((Multimap<String, String>) response.headers());
             Integer length = response.getFirstHeader(HttpHeaders.CONTENT_LENGTH)
                     .map(Ints::tryParse)
+                    .filter(value -> value >= 0)
                     .orElse(null);
             InputStream input = response.body();
-            if (length != null && length >= 0 && length <= MAX_BUFFER_SIZE) {
+            if (length != null && length <= MAX_BUFFER_SIZE) {
                 // Probe one extra byte to avoid buffering an unbounded stream if the length is understated.
                 byte[] prefix = input.readNBytes(length + 1);
                 if (prefix.length <= length) {
                     return feign.Response.create(response.code(), null, headers, prefix);
                 }
                 input = new SequenceInputStream(new ByteArrayInputStream(prefix), input);
+                length = null;
             }
             feign.Response result =
                     feign.Response.create(response.code(), null, headers, new Body(response, input, length));

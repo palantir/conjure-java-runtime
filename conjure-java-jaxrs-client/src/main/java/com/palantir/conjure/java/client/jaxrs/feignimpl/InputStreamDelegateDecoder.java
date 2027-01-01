@@ -49,11 +49,10 @@ public final class InputStreamDelegateDecoder implements Decoder {
     @Deprecated
     public Object decode(Response response, Type type) throws IOException, FeignException {
         if (type.equals(InputStream.class)) {
-            try (InputStream input = response.body() == null
+            InputStream input = response.body() == null
                     ? InputStream.nullInputStream()
-                    : response.body().asInputStream()) {
-                return new ByteArrayInputStream(buffer.read(input));
-            }
+                    : response.body().asInputStream();
+            return new ByteArrayInputStream(buffer.readAndClose(input));
         } else {
             return delegate.decode(response, type);
         }

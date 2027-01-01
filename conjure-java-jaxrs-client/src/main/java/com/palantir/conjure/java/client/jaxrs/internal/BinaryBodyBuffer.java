@@ -49,4 +49,16 @@ public final class BinaryBodyBuffer {
         meter.mark(Math.max(1, bytes.length));
         return bytes;
     }
+
+    public byte[] readAndClose(InputStream input) throws IOException {
+        try {
+            return read(input);
+        } finally {
+            try {
+                input.close();
+            } catch (IOException ignored) {
+                // Preserve the buffered bytes or the original read failure, as in Feign 8.
+            }
+        }
+    }
 }
