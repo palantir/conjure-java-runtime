@@ -33,11 +33,15 @@ abstract class AbstractDelegatingContract implements Contract {
 
     private final Contract delegate;
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
+    @Deprecated
     AbstractDelegatingContract(Contract delegate) {
         this.delegate = delegate;
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
     @Override
+    @Deprecated
     public final List<MethodMetadata> parseAndValidatateMetadata(Class<?> targetType) {
         List<MethodMetadata> mdList = delegate.parseAndValidatateMetadata(targetType);
 
@@ -60,5 +64,7 @@ abstract class AbstractDelegatingContract implements Contract {
         return mdList;
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
+    @Deprecated
     protected abstract void processMetadata(Class<?> targetType, Method method, MethodMetadata metadata);
 }

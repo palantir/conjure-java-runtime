@@ -31,16 +31,22 @@ public final class InputStreamDelegateDecoder implements Decoder {
     private final Decoder delegate;
     private final BinaryBodyBuffer buffer;
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
+    @Deprecated
     public InputStreamDelegateDecoder(Decoder delegate) {
         this("unknown", delegate);
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
+    @Deprecated
     public InputStreamDelegateDecoder(@Safe String clientNameForLogging, Decoder delegate) {
         this.delegate = delegate;
         this.buffer = BinaryBodyBuffer.response(clientNameForLogging);
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
     @Override
+    @Deprecated
     public Object decode(Response response, Type type) throws IOException, FeignException {
         if (type.equals(InputStream.class)) {
             try (InputStream input = response.body() == null

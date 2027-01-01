@@ -39,6 +39,8 @@ final class LegacyFeignResponse {
 
     private LegacyFeignResponse() {}
 
+    /** @deprecated Return {@link Response} directly from raw JAX-RS endpoints. */
+    @Deprecated
     static feign.Response adapt(Response response) {
         boolean stream = false;
         try {

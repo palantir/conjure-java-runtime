@@ -58,7 +58,8 @@ configuration, etc.) changes when the underlying `ClientConfiguration` changes.
 and bind each method directly to Dialogue. Dialogue handles URL encoding, connections, timeouts,
 retries and failover. The client uses the configured Jackson mappers for JSON and CBOR.
 
-The public adapters and raw `feign.Response` return type still use `com.netflix.feign:feign-core:8.18.0`.
+Methods and constructors that expose Feign types are deprecated. The adapters and raw
+`feign.Response` return type still use `com.netflix.feign:feign-core:8.18.0`.
 Do not combine it with OpenFeign. Both libraries define `feign.*`. The client no longer depends on
 `feign-jackson`. If your application imports that library, declare it directly.
 

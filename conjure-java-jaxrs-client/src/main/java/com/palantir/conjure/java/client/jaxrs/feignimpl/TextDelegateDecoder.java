@@ -36,11 +36,15 @@ public final class TextDelegateDecoder implements Decoder {
 
     private final Decoder delegate;
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
+    @Deprecated
     public TextDelegateDecoder(Decoder delegate) {
         this.delegate = delegate;
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
     @Override
+    @Deprecated
     public Object decode(Response response, Type type) throws IOException, FeignException {
         Collection<String> contentTypes =
                 HeaderAccessUtils.caseInsensitiveGet(response.headers(), HttpHeaders.CONTENT_TYPE);

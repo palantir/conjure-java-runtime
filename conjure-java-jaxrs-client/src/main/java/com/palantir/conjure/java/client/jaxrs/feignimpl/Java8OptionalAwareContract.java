@@ -53,11 +53,15 @@ public final class Java8OptionalAwareContract extends AbstractDelegatingContract
             new ExpanderDef(
                     OptionalLong.class, Java8EmptyOptionalLongExpander.class, Java8NullOptionalLongExpander.class));
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
+    @Deprecated
     public Java8OptionalAwareContract(Contract delegate) {
         super(delegate);
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
     @Override
+    @Deprecated
     protected void processMetadata(Class<?> targetType, Method method, MethodMetadata metadata) {
         Class<?>[] parameterTypes = method.getParameterTypes();
         Annotation[][] annotations = method.getParameterAnnotations();

@@ -32,16 +32,22 @@ public final class InputStreamDelegateEncoder implements Encoder {
     private final Encoder delegate;
     private final BinaryBodyBuffer buffer;
 
+    /** @deprecated Use {@code JaxRsClient.create} to encode requests without Feign. */
+    @Deprecated
     public InputStreamDelegateEncoder(Encoder delegate) {
         this("unknown", delegate);
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to encode requests without Feign. */
+    @Deprecated
     public InputStreamDelegateEncoder(@Safe String clientNameForLogging, Encoder delegate) {
         this.delegate = delegate;
         this.buffer = BinaryBodyBuffer.request(clientNameForLogging);
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to encode requests without Feign. */
     @Override
+    @Deprecated
     public void encode(Object object, Type bodyType, RequestTemplate template) throws EncodeException {
         if (bodyType.equals(InputStream.class)) {
             try (InputStream input = (InputStream) object) {

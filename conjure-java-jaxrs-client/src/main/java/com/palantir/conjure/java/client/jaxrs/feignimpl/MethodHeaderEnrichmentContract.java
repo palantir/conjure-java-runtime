@@ -29,11 +29,15 @@ public final class MethodHeaderEnrichmentContract extends AbstractDelegatingCont
 
     public static final String METHOD_HEADER = "dialogue-method";
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
+    @Deprecated
     public MethodHeaderEnrichmentContract(Contract delegate) {
         super(delegate);
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
     @Override
+    @Deprecated
     protected void processMetadata(Class<?> _targetType, Method method, MethodMetadata metadata) {
         metadata.template().header(METHOD_HEADER, method.toString());
     }

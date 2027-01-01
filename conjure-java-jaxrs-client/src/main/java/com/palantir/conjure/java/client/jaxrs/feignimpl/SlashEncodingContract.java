@@ -23,11 +23,15 @@ import java.lang.reflect.Method;
 /** Decorates a {@link Contract} and forces slashes to be encoded when they are part of a URL. */
 public final class SlashEncodingContract extends AbstractDelegatingContract {
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
+    @Deprecated
     public SlashEncodingContract(Contract delegate) {
         super(delegate);
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
     @Override
+    @Deprecated
     protected void processMetadata(Class<?> _targetType, Method _method, MethodMetadata metadata) {
         metadata.template().decodeSlash(false);
     }

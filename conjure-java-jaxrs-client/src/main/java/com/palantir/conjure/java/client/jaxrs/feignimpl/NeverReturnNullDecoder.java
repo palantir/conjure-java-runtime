@@ -27,11 +27,15 @@ import java.lang.reflect.Type;
 public final class NeverReturnNullDecoder implements Decoder {
     private final Decoder delegate;
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
+    @Deprecated
     public NeverReturnNullDecoder(Decoder delegate) {
         this.delegate = delegate;
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
     @Override
+    @Deprecated
     public Object decode(Response response, Type type) throws FeignException, IOException {
         Object object = delegate.decode(response, type);
         Preconditions.checkNotNull(object, "Unexpected null body", SafeArg.of("status", response.status()));

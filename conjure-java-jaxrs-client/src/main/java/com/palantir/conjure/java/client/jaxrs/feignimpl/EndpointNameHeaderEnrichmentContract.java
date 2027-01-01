@@ -34,11 +34,15 @@ public final class EndpointNameHeaderEnrichmentContract extends AbstractDelegati
 
     public static final String ENDPOINT_NAME_HEADER = "dialogue-endpoint-name";
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
+    @Deprecated
     public EndpointNameHeaderEnrichmentContract(Contract delegate) {
         super(delegate);
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
     @Override
+    @Deprecated
     protected void processMetadata(Class<?> targetType, Method method, MethodMetadata metadata) {
         String httpMethod = metadata.template().method();
         if (httpMethod == null) {

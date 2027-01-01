@@ -27,11 +27,15 @@ import java.util.stream.Stream;
 public final class QosErrorDecoder implements ErrorDecoder {
     private final ErrorDecoder delegate;
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
+    @Deprecated
     public QosErrorDecoder(ErrorDecoder delegate) {
         this.delegate = delegate;
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
     @Override
+    @Deprecated
     public Exception decode(String methodKey, Response response) {
         Optional<Exception> exception = QosExceptionResponseMapper.mapResponseCodeHeaderStream(
                         response.status(),
