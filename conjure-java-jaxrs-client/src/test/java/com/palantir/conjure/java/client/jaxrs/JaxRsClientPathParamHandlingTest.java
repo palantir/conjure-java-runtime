@@ -65,6 +65,10 @@ public final class JaxRsClientPathParamHandlingTest extends TestBase {
 
         @GET
         void simple();
+
+        @GET
+        @Path("{tail:.*}")
+        void rootWildcard(@PathParam("tail") String tail);
     }
 
     @Test
@@ -93,6 +97,12 @@ public final class JaxRsClientPathParamHandlingTest extends TestBase {
         client.simple();
         RecordedRequest takeRequest = server.takeRequest();
         assertThat(takeRequest.getRequestLine()).isEqualTo("GET /api HTTP/1.1");
+    }
+
+    @Test
+    public void emptyRootWildcardPreservesTheBasePath() throws Exception {
+        client.rootWildcard("");
+        assertThat(server.takeRequest(5, TimeUnit.SECONDS).getPath()).isEqualTo("/api");
     }
 
     @Test

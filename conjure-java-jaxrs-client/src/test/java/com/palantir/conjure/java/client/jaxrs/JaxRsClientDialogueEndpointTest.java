@@ -78,17 +78,17 @@ public final class JaxRsClientDialogueEndpointTest {
     }
 
     @Test
-    public void testQueryParameterCollection() {
+    public void customChannelRendersRepeatedQueryValuesFromPathParameters() {
         Channel channel = stubNoContentResponseChannel();
         StubService service = JaxRsClient.create(StubService.class, channel, runtime);
-        service.collectionOfQueryParams(ImmutableList.of("a", "/", "", "a b", "a+b"));
+        service.collectionOfQueryParams(ImmutableList.of("a", "/", "", "a b", "a+b", "a"));
 
         ArgumentCaptor<Endpoint> endpointCaptor = ArgumentCaptor.forClass(Endpoint.class);
         ArgumentCaptor<Request> requestCaptor = ArgumentCaptor.forClass(Request.class);
         verify(channel).execute(endpointCaptor.capture(), requestCaptor.capture());
         UrlBuilder urlBuilder = mock(UrlBuilder.class);
         endpointCaptor.getValue().renderPath(requestCaptor.getValue().pathParameters(), urlBuilder);
-        verify(urlBuilder).queryParam("query", "a");
+        verify(urlBuilder, times(2)).queryParam("query", "a");
         verify(urlBuilder).queryParam("query", "/");
         verify(urlBuilder).queryParam("query", "");
         verify(urlBuilder).queryParam("query", "a b");

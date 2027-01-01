@@ -16,10 +16,10 @@
 
 package com.palantir.conjure.java.client.jaxrs;
 
-import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
+import com.google.common.base.CharMatcher;
 import com.google.common.base.Suppliers;
 import com.google.common.net.HttpHeaders;
 import com.google.common.net.MediaType;
@@ -46,6 +46,7 @@ import javax.annotation.Nullable;
 /** The response decoder for one bound JAX-RS method. */
 final class JaxRsResponse {
     private static final int MAX_BUFFER_SIZE = 8192;
+    private static final CharMatcher TRAILING_PARAMETERS = CharMatcher.anyOf("; \t");
 
     private final ConjureRuntime runtime;
     private final boolean rawResponse;
@@ -83,16 +84,24 @@ final class JaxRsResponse {
 
     private static BodyReader reader(
             JavaType type, ObjectMapper jsonMapper, ObjectMapper cborMapper, BinaryBodyBuffer responseBuffering) {
-        if (type.hasRawClass(Optional.class)) {
-            BodyReader inner = reader(type.containedTypeOrUnknown(0), jsonMapper, cborMapper, responseBuffering);
-            return response -> response.code() == 204 ? Optional.empty() : Optional.of(inner.read(response));
-        }
-        if (type.hasRawClass(com.google.common.base.Optional.class)) {
-            BodyReader inner = reader(type.containedTypeOrUnknown(0), jsonMapper, cborMapper, responseBuffering);
-            return response -> response.code() == 204
-                    ? com.google.common.base.Optional.absent()
-                    : com.google.common.base.Optional.of(inner.read(response));
-        }
+        // The legacy decoder handled Java and then Guava optionals once each. Jackson handles nested values.
+        boolean javaOptional = type.hasRawClass(Optional.class);
+        JavaType inner = javaOptional ? type.containedTypeOrUnknown(0) : type;
+        boolean guavaOptional = inner.hasRawClass(com.google.common.base.Optional.class);
+        JavaType payload = guavaOptional ? inner.containedTypeOrUnknown(0) : inner;
+        BodyReader value = valueReader(payload, jsonMapper, cborMapper, responseBuffering);
+        BodyReader result = guavaOptional
+                ? response -> response.code() == 204
+                        ? com.google.common.base.Optional.absent()
+                        : com.google.common.base.Optional.of(value.read(response))
+                : value;
+        return javaOptional
+                ? response -> response.code() == 204 ? Optional.empty() : Optional.of(result.read(response))
+                : result;
+    }
+
+    private static BodyReader valueReader(
+            JavaType type, ObjectMapper jsonMapper, ObjectMapper cborMapper, BinaryBodyBuffer responseBuffering) {
         // Each endpoint has one result type. Cache its empty instance lazily for 204 and empty 200 responses.
         Supplier<Object> empty = Suppliers.memoize(() -> EmptyContainers.create(type.getRawClass(), jsonMapper));
         BodyReader body = type.hasRawClass(InputStream.class)
@@ -127,7 +136,9 @@ final class JaxRsResponse {
                         type.hasRawClass(String.class), "Expected a String return type for text/plain");
                 Charset charset = contentType.indexOf(';') < 0
                         ? StandardCharsets.UTF_8
-                        : MediaType.parse(contentType).charset().or(StandardCharsets.UTF_8);
+                        : MediaType.parse(TRAILING_PARAMETERS.trimTrailingFrom(contentType))
+                                .charset()
+                                .or(StandardCharsets.UTF_8);
                 return new String(response.body().readAllBytes(), charset);
             }
             ObjectReader selected = contentType.startsWith("application/cbor")
@@ -137,25 +148,26 @@ final class JaxRsResponse {
             Integer length = response.getFirstHeader(HttpHeaders.CONTENT_LENGTH)
                     .map(Ints::tryParse)
                     .orElse(null);
-            try (JsonParser parser = parser(selected, response.body(), length)) {
-                return parser.nextToken() == null ? null : selected.readValue(parser);
-            }
+            return readValue(selected, response.body(), length);
         };
     }
 
-    private static JsonParser parser(ObjectReader reader, InputStream input, @Nullable Integer length)
+    @Nullable
+    private static Object readValue(ObjectReader reader, InputStream input, @Nullable Integer length)
             throws IOException {
-        // Jackson can skip the 8 KiB InputStreamReader buffer for small byte arrays.
-        if (length != null && length >= 0 && length <= MAX_BUFFER_SIZE) {
-            byte[] bytes = new byte[length + 1];
-            int read = input.readNBytes(bytes, 0, bytes.length);
-            if (read <= length) {
-                return reader.createParser(bytes, 0, read);
-            }
-            // A custom channel can understate the content length. Replay the prefix without truncating the payload.
-            return reader.createParser(new SequenceInputStream(new ByteArrayInputStream(bytes), input));
+        // Only a truly empty body gets the empty-container fallback. Jackson must reject whitespace-only JSON.
+        int probeSize = length != null && length >= 0 && length <= MAX_BUFFER_SIZE ? length + 1 : 1;
+        byte[] prefix = new byte[probeSize];
+        int read = input.readNBytes(prefix, 0, probeSize);
+        if (read == 0) {
+            return null;
         }
-        return reader.createParser(input);
+        if (read < probeSize) {
+            // Small bodies avoid Jackson's 8 KiB stream buffer.
+            return reader.readValue(prefix, 0, read);
+        }
+        // Large, unknown and understated lengths stream the rest of the body after the prefix.
+        return reader.readValue(new SequenceInputStream(new ByteArrayInputStream(prefix), input));
     }
 
     private interface BodyReader {

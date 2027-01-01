@@ -7,7 +7,7 @@ changes to raw responses, exception handling and the public adapters.
 ## Removing the last Feign dependency
 
 The upstream baseline is `develop` at `6dea5825`. The [parent draft](https://github.com/palantir/conjure-java-runtime/pull/3787)
-at `fd6a2578` uses Netflix Feign core 8.18.0 for public adapters, raw Feign responses and exceptions.
+at `0c7af988` uses Netflix Feign core 8.18.0 for public adapters, raw Feign responses and exceptions.
 The [second draft](https://github.com/palantir/conjure-java-runtime/pull/3788) uses the same direct
 binder without either Feign distribution. All three revisions ran the same benchmark from `accd13e9`.
 
@@ -20,25 +20,25 @@ intervals each for warmup and measurement. Throughput shows the mean and the hal
 
 | JDK | Workload | develop ops/s | #3787 ops/s | #3788 ops/s | develop B/op | #3787 B/op | #3788 B/op | vs develop | vs #3787 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 21 | Create client | 78,200 ± 1,380 | 204,517 ± 6,478 | 208,872 ± 4,183 | 68,776 | 24,212 | 23,764 | 2.67× | 1.02× |
-| 21 | GET 204 | 1,876,686 ± 43,337 | 8,350,259 ± 428,357 | 8,566,860 ± 110,044 | 5,992 | 1,536 | 1,540 | 4.56× | 1.03× |
-| 21 | GET JSON | 580,554 ± 15,362 | 2,160,006 ± 40,898 | 2,153,863 ± 22,713 | 16,424 | 4,440 | 4,492 | 3.71× | 1.00× |
-| 21 | POST JSON | 880,075 ± 14,093 | 3,805,380 ± 112,501 | 3,872,262 ± 105,676 | 11,708 | 2,936 | 2,952 | 4.40× | 1.02× |
-| 21 | HTTP GET | 38,728 ± 995 | 48,165 ± 3,907 | 51,260 ± 2,787 | 29,672 | 15,173 | 15,110 | 1.32× | 1.06× |
-| 25 | Create client | 189,495 ± 4,770 | 249,735 ± 40,270 | 270,807 ± 2,978 | 37,036 | 18,792 | 18,792 | 1.43× | 1.08× |
-| 25 | GET 204 | 1,862,373 ± 18,740 | 8,534,915 ± 277,643 | 9,031,634 ± 621,631 | 5,744 | 1,528 | 1,432 | 4.85× | 1.06× |
-| 25 | GET JSON | 509,827 ± 102,116 | 2,122,152 ± 264,061 | 2,303,766 ± 40,464 | 14,960 | 4,424 | 4,364 | 4.52× | 1.09× |
-| 25 | POST JSON | 892,706 ± 27,772 | 3,862,915 ± 135,875 | 3,981,038 ± 35,782 | 11,332 | 2,932 | 2,880 | 4.46× | 1.03× |
-| 25 | HTTP GET | 41,253 ± 544 | 48,203 ± 2,338 | 50,372 ± 2,999 | 28,824 | 15,011 | 15,145 | 1.22× | 1.04× |
+| 21 | Create client | 77,777 ± 1,543 | 118,850 ± 40,089 | 205,303 ± 3,152 | 68,744 | 24,560 | 24,540 | 2.64× | 1.73× |
+| 21 | GET 204 | 1,604,256 ± 161,379 | 8,646,562 ± 119,224 | 6,779,489 ± 1,513,201 | 6,088 | 1,504 | 1,520 | 4.23× | 0.78× |
+| 21 | GET JSON | 544,248 ± 26,675 | 1,380,431 ± 605,404 | 2,128,770 ± 89,652 | 16,364 | 4,532 | 4,496 | 3.91× | 1.54× |
+| 21 | POST JSON | 631,290 ± 301,527 | 3,651,336 ± 68,952 | 3,234,953 ± 536,818 | 11,705 | 3,064 | 2,940 | 5.12× | 0.89× |
+| 21 | HTTP GET | 36,276 ± 3,489 | 42,337 ± 10,121 | 46,006 ± 7,639 | 29,567 | 15,107 | 15,165 | 1.27× | 1.09× |
+| 25 | Create client | 193,621 ± 2,024 | 254,239 ± 30,400 | 268,184 ± 6,633 | 36,584 | 19,096 | 19,580 | 1.39× | 1.05× |
+| 25 | GET 204 | 1,872,563 ± 38,115 | 8,427,878 ± 974,108 | 8,761,300 ± 163,232 | 5,728 | 1,432 | 1,448 | 4.68× | 1.04× |
+| 25 | GET JSON | 582,792 ± 11,653 | 1,862,094 ± 457,600 | 2,153,453 ± 106,395 | 14,796 | 4,408 | 4,436 | 3.70× | 1.16× |
+| 25 | POST JSON | 884,925 ± 68,007 | 2,618,947 ± 1,275,260 | 4,157,216 ± 73,870 | 11,376 | 2,604 | 2,576 | 4.70× | 1.59× |
+| 25 | HTTP GET | 39,045 ± 7,060 | 50,658 ± 1,621 | 44,899 ± 10,921 | 28,736 | 15,050 | 15,022 | 1.15× | 0.89× |
 
-Compared with upstream, in-process request throughput rose 3.71–4.85× and loopback HTTP throughput
-rose 22–32%. HTTP allocation fell 47–49%. The throughput intervals for #3787 and #3788 overlap
-in all ten comparisons. The direct binding in #3787 accounts for most of the measured gain.
-Removing the compatibility layer mainly reduces dependencies and JAR size. The shared host and
-loopback workloads limit these estimates. They do not establish a tenfold gain in production.
+Against upstream, in-process request throughput rose 3.70–5.12×. Loopback HTTP GET allocated
+48–49% less per request. Mean HTTP throughput rose 27% on JDK 21 and 15% on JDK 25, but the HTTP
+confidence intervals overlap with both upstream and #3787 on each JDK. The shared host and builds
+on separate CPUs contributed to run-to-run variation. These measurements do not establish a
+tenfold gain in production or a consistent throughput gain from removing the compatibility layer.
 
-The Java client JAR and required Feign JARs together total about 181 kB on upstream, 189 kB
-on #3787 and 46 kB here. These sizes exclude shared dependencies such as Dialogue and Jackson.
+The Java client JAR and required Feign JARs together total about 181 kB on upstream, 195 kB
+on #3787 and 51 kB here. These sizes exclude shared dependencies such as Dialogue and Jackson.
 Both direct clients avoid creating and reparsing a URL for every call. The parser and typed codecs
 are the same in both drafts. A separate comparison matched 3,001 rendered requests to upstream
 with each annotation API alone and both together on both JDKs.

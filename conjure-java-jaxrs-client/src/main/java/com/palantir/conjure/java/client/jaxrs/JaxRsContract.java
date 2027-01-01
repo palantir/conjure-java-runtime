@@ -16,6 +16,7 @@
 
 package com.palantir.conjure.java.client.jaxrs;
 
+import com.google.common.base.Strings;
 import com.google.common.reflect.TypeToken;
 import com.palantir.conjure.java.client.jaxrs.JaxRsJakartaCompatibility.Annotations;
 import com.palantir.dialogue.HttpMethod;
@@ -27,16 +28,19 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
+import java.util.regex.Pattern;
 import javax.annotation.Nullable;
 
 /** Bind both supported JAX-RS namespaces without requiring either API on the runtime classpath. */
 final class JaxRsContract {
+    // Regex constraints may contain slashes, question marks and quantifiers.
+    private static final Pattern PATH_VARIABLE = Pattern.compile("\\{\\s*([^:{}\\s]+)\\s*(?::(?:[^{}]|\\{[^{}]*})*)?}");
     private final Class<?> service;
 
     @Nullable
     private final TypeToken<?> serviceType;
 
-    private final String basePath;
+    private final Path basePath;
     private final String consumes;
     private final String produces;
 
@@ -49,8 +53,10 @@ final class JaxRsContract {
         serviceType = parents.length == 0 ? null : TypeToken.of(type);
         // A child path prefixes the inherited path. Its media types override the parent's defaults.
         Class<?> parent = parents.length == 0 ? Object.class : parents[0];
-        basePath = basePath(type) + basePath(parent);
-        consumes = mediaType(type, Annotations.CONSUMES, mediaType(parent, Annotations.CONSUMES, "application/json"));
+        Preconditions.checkState(
+                parent.getInterfaces().length == 0, "JAX-RS services support one level of inheritance");
+        basePath = pathOf(type).append(pathOf(parent));
+        consumes = mediaType(type, Annotations.CONSUMES, mediaType(parent, Annotations.CONSUMES, ""));
         produces = mediaType(type, Annotations.PRODUCES, mediaType(parent, Annotations.PRODUCES, ""));
     }
 
@@ -87,30 +93,54 @@ final class JaxRsContract {
         return result;
     }
 
-    String path(Method method) {
-        return basePath + pathOf(method);
+    Path path(Method method) {
+        return basePath.append(pathOf(method));
     }
 
+    @Nullable
     String consumes(Method method) {
-        return mediaType(method, Annotations.CONSUMES, consumes);
+        return Strings.emptyToNull(mediaType(method, Annotations.CONSUMES, consumes));
     }
 
     String produces(Method method) {
         return mediaType(method, Annotations.PRODUCES, produces);
     }
 
-    private static String basePath(Class<?> type) {
-        String path = pathOf(type);
-        return path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+    record Path(String template, String query) {
+        private static final Path EMPTY = new Path("", "");
+
+        Path append(Path suffix) {
+            if (template.isEmpty() && query.isEmpty()) {
+                return suffix;
+            }
+            if (suffix.template.isEmpty() && suffix.query.isEmpty()) {
+                return this;
+            }
+            // The method's query precedes the interface defaults.
+            String separator = query.isEmpty() || suffix.query.isEmpty() ? "" : "&";
+            return new Path(template + suffix.template, suffix.query + separator + query);
+        }
     }
 
-    private static String pathOf(AnnotatedElement element) {
+    private static Path pathOf(AnnotatedElement element) {
         Annotation annotation = Annotations.PATH.getAnnotation(element);
         if (annotation == null) {
-            return "";
+            return Path.EMPTY;
         }
         String path = name(annotation);
-        return path.startsWith("/") ? path : "/" + path;
+        if (path.contains("{")) {
+            path = PATH_VARIABLE.matcher(path).replaceAll("{$1}");
+        }
+        int split = path.indexOf('?');
+        String query = split < 0 ? "" : path.substring(split + 1);
+        String template = split < 0 ? path : path.substring(0, split);
+        if (!template.startsWith("/")) {
+            template = "/" + template;
+        }
+        if (element instanceof Class<?> && template.endsWith("/")) {
+            template = template.substring(0, template.length() - 1);
+        }
+        return new Path(template, query);
     }
 
     private static String mediaType(AnnotatedElement element, Annotations kind, String fallback) {

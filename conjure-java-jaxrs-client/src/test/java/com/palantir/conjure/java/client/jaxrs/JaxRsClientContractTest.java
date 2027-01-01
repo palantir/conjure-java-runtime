@@ -29,6 +29,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import java.net.URI;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.MockResponse;
@@ -71,6 +72,77 @@ public final class JaxRsClientContractTest extends TestBase {
     }
 
     @Test
+    public void combinesClassAndMethodQueriesWithRequestArguments() throws Exception {
+        server.getResource().enqueue(new MockResponse().setResponseCode(204));
+        client(Search.class).search("a/b", "x+y");
+
+        RecordedRequest request = server.getResource().takeRequest(5, TimeUnit.SECONDS);
+        assertThat(request.getRequestUrl().encodedPath()).isEqualTo("/root/search/items/a%2Fb");
+        assertThat(request.getRequestUrl().queryParameterNames())
+                .containsExactlyInAnyOrder("area", "filter", "tag", "empty");
+        assertThat(request.getRequestUrl().queryParameter("area")).isEqualTo("eu");
+        assertThat(request.getRequestUrl().queryParameter("filter")).isEqualTo("a=b");
+        assertThat(request.getRequestUrl().queryParameter("empty")).isEmpty();
+        assertThat(request.getRequestUrl().queryParameterValues("tag")).containsExactly("a&b", "+", "x+y");
+    }
+
+    @Test
+    public void preservesStaticQueriesAndLiteralHashOnWrites() throws Exception {
+        server.getResource().enqueue(new MockResponse().setResponseCode(204));
+        client(Operations.class).preview("payload");
+        assertThat(server.getResource().takeRequest(5, TimeUnit.SECONDS).getPath())
+                .isEqualTo("/root/ops%23part?dryRun=true");
+    }
+
+    @Test
+    public void rendersQueryPlaceholdersWithRawArguments() throws Exception {
+        server.getResource().enqueue(new MockResponse().setResponseCode(204));
+        client(Operations.class).lookup("a&b", "a+b");
+        RecordedRequest request = server.getResource().takeRequest(5, TimeUnit.SECONDS);
+        assertThat(request.getRequestUrl().queryParameter("first")).isEqualTo("a&b");
+        assertThat(request.getRequestUrl().queryParameter("second")).isEqualTo("a+b");
+        assertThat(request.getRequestUrl().queryParameter("q")).isEqualTo("a+b");
+    }
+
+    @Test
+    public void relativeUriPrefixesTheMethodPathAndPreservesEncodedSegments() throws Exception {
+        Operations operations = client(Operations.class);
+        for (String prefix : List.of("other", "/other")) {
+            server.getResource().enqueue(new MockResponse().setResponseCode(204));
+            operations.write(URI.create(prefix + "/a%2Fb?flag=a%26b"), "payload");
+            assertThat(server.getResource().takeRequest(5, TimeUnit.SECONDS).getPath())
+                    .isEqualTo("/root/other/a%2Fb/ops?flag=a%26b");
+        }
+    }
+
+    @Test
+    public void invalidUriNeverDispatchesToTheConfiguredServer() {
+        Operations operations = client(Operations.class);
+        server.getResource().enqueue(new MockResponse().setResponseCode(204));
+        assertThatThrownBy(() -> operations.write(null, "payload")).isInstanceOf(IllegalArgumentException.class);
+        for (String uri : List.of("https://example.com/other", "//example.com/other", "/other#fragment")) {
+            assertThatThrownBy(() -> operations.write(URI.create(uri), "payload"))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(server.getResource().getRequestCount()).isZero();
+    }
+
+    @Test
+    public void rejectsUnsupportedInheritanceBeforeBindingInheritedMethods() {
+        assertThatThrownBy(() -> client(Grandchild.class)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> client(InheritedDiamond.class)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    public void rejectsMissingDuplicateAndUnusedPathBindingsAtClientCreation() {
+        assertThatThrownBy(() -> client(MissingPathBinding.class)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> client(DuplicatePathBinding.class)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> client(UnusedPathBinding.class)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> client(MultipleUris.class)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> client(MissingQueryValue.class)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     public void rejectsAmbiguousMethodsBeforeSendingRequests() {
         assertThatThrownBy(() -> client(TwoBodies.class)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> client(TwoVerbs.class)).isInstanceOf(IllegalStateException.class);
@@ -101,6 +173,61 @@ public final class JaxRsClientContractTest extends TestBase {
     @Path("/child")
     @Produces("application/json")
     public interface Items extends Base<String> {}
+
+    public interface Grandchild extends Items {}
+
+    public interface Diamond extends Items, Form {}
+
+    public interface InheritedDiamond extends Diamond {}
+
+    @Path("search/?area=eu")
+    public interface Search {
+        @GET
+        @Path("items/{id: [a-z/?]+}?filter=a=b&tag=a%26b&tag=%2B&empty=")
+        void search(@PathParam("id") String id, @QueryParam("tag") String tag);
+    }
+
+    public interface Operations {
+        @GET
+        @Path("ops?first={id}&second={q}")
+        void lookup(@PathParam("id") String id, @QueryParam("q") String query);
+
+        @POST
+        @Path("ops#part?dryRun=true")
+        void preview(String body);
+
+        @POST
+        @Path("ops")
+        void write(URI destination, String body);
+    }
+
+    public interface MissingQueryValue {
+        @GET
+        @Path("items?flag")
+        void get();
+    }
+
+    public interface MultipleUris {
+        @GET
+        void get(URI first, URI second);
+    }
+
+    public interface MissingPathBinding {
+        @GET
+        @Path("items/pre-{id}")
+        void get();
+    }
+
+    public interface DuplicatePathBinding {
+        @GET
+        @Path("items/{id}")
+        void get(@PathParam("id") String first, @PathParam("id") String second);
+    }
+
+    public interface UnusedPathBinding {
+        @GET
+        void get(@PathParam("unused") String id);
+    }
 
     public interface Form {
         @POST

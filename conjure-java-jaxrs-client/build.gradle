@@ -11,7 +11,6 @@ dependencies {
 
     implementation project(":conjure-java-annotations")
     implementation 'com.fasterxml.jackson.core:jackson-annotations'
-    implementation 'com.fasterxml.jackson.core:jackson-core'
     implementation 'com.fasterxml.jackson.core:jackson-databind'
     implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-cbor'
     implementation 'com.palantir.conjure.java.api:errors'
@@ -27,11 +26,25 @@ dependencies {
     implementation "com.google.guava:guava"
     testImplementation project(":conjure-java-jersey-jakarta-server")
     testImplementation project(':keystores')
+    testImplementation 'com.fasterxml.jackson.core:jackson-core'
     testImplementation project(':undertow-jakarta-testing')
     testImplementation "com.squareup.okhttp3:mockwebserver"
+    testImplementation 'javax.ws.rs:javax.ws.rs-api'
     testImplementation "org.junit.jupiter:junit-jupiter"
     testImplementation 'org.junit.jupiter:junit-jupiter-api'
     testImplementation 'org.junit.jupiter:junit-jupiter-params'
     testImplementation "org.mockito:mockito-core"
     testImplementation "com.palantir.safe-logging:preconditions-assertj"
+}
+
+// The normal suite has both APIs. Also initialize the client's annotation lookup with each API alone.
+['javax': 'jakarta', 'jakarta': 'javax'].each { namespace, other ->
+    def isolatedTest = tasks.register("test${namespace.capitalize()}Only", Test) {
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath.filter { !it.name.startsWith("${other}.ws.rs-api-") }
+        useJUnitPlatform()
+        include '**/JaxRsClientNamespaceTest.class'
+        filter.includeTestsMatching("*.JaxRsClientNamespaceTest.${namespace}Service")
+    }
+    tasks.named('check') { dependsOn isolatedTest }
 }

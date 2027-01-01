@@ -63,19 +63,44 @@ error handling and dependency declarations.
 
 - Replace a raw `feign.Response` return type with `com.palantir.dialogue.Response`. Read the status with
   `code()`, headers with `getFirstHeader(name)` or `headers()`, and the body with `body()`.
-  The caller owns the response for every status code. Read its stream once and close the response with
+  Check the final status after Dialogue applies its transport policy and handle errors yourself.
+  Read the stream once and close the response on every status code with
   try-with-resources, even for small bodies. Typed return values still close the response automatically.
 - Use `JaxRsClient.create` or `JaxRsScalaClient.create`. The old builders, `CompatibleJaxRsContract`
   and the `feignimpl` helpers are removed. Applications that use Feign independently must declare it
   directly. Remove dependencies that existed solely to support this client.
 - Replace catches for Feign exceptions. Jackson I/O failures now use `SafeUncheckedIoException` with
   the original cause. Dialogue still maps network failures, remote errors and QoS responses.
-- Use one binding annotation per parameter. A method may use form fields or a request body.
-  The client rejects mixed declarations in either order at creation time.
 - The `feign.client.dangerous.buffering` metric keeps its historical name. Typed `InputStream` arguments
   and return values still buffer the entire payload. Use a raw Dialogue response for large downloads.
 
 See the [JAX-RS benchmark results and trade-offs](benchmarks/README.md).
+
+### JAX-RS request and response rules
+
+Service interfaces can extend one interface for one level. Use one binding annotation per parameter
+and one `@PathParam` per distinct path variable. The client rejects invalid bindings at creation.
+An unannotated `URI` can prefix the endpoint path and add a query. Supply a relative URI without an
+authority or fragment. The configured channel selects the destination.
+
+| Input | Behavior |
+| --- | --- |
+| `@Path` | Interface and method paths can include fixed `?key=value` pairs. Literals support percent escapes. Use `%2B` for a plus sign. A literal `+` means a space. |
+| Path and query arguments | Pass unescaped values. Dialogue encodes an argument of `%2B` as `%252B`. |
+| `@QueryParam` | A null argument, empty optional or empty collection omits the parameter. An empty string sends `key=`. Collections preserve duplicates and encode null elements as `null`. Global query order is unspecified. |
+| `@HeaderParam` | A null argument omits the header. An empty optional sends an empty value. Content type follows the rules below. |
+| `@FormParam` | Jackson encodes a map, using JSON by default. A form content type does not enable URL encoding. The last non-null argument for a name wins. Combining form fields and a request body fails at creation. |
+
+`@Consumes` sets the request content type. Declared CBOR uses the CBOR mapper even with a dynamic
+`Content-Type` parameter. A dynamic header alone changes the label and leaves JSON encoding in place.
+An absent label defaults to JSON for nonempty bodies. For plain text, declare `@Consumes("text/plain")`
+without a dynamic header. Combining both retains the legacy JSON encoding with a text label.
+
+Text responses use the declared charset or UTF-8 by default. An unsupported charset fails decoding.
+For JSON, a zero-byte body can yield an empty container. Whitespace alone is invalid JSON.
+
+Custom Dialogue channels should call `endpoint.renderPath(request.pathParameters(), builder)`.
+The deprecated `request.pathParams()` map cannot represent repeated query values or URI segments.
 
 ## conjure-java-jersey-server
 Provides Dropwizard/Jersey configuration for handling conjure types, and also exception mappers for translating common
@@ -238,8 +263,9 @@ capturing the error code, error name, and error parameters. The resulting JSON r
 }
 ```
 
-JaxRsClient intercepts non-successful HTTP responses and throw a `RemoteException` wrapping the
-deserialized server-side `SerializableError`. The error codes and names of the `ServiceException` and
+For typed endpoints, `JaxRsClient` maps a server-side `SerializableError` to a `RemoteException`.
+Raw endpoints leave status checks and error handling to the caller.
+The error codes and names of the `ServiceException` and
 `SerializableError` are defined by the service API, and clients should handle errors based on the error code and name:
 
 ```
