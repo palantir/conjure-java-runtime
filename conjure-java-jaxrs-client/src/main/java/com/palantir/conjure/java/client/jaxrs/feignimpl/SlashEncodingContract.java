@@ -29,6 +29,10 @@ public final class SlashEncodingContract extends AbstractDelegatingContract {
 
     @Override
     protected void processMetadata(Class<?> _targetType, Method _method, MethodMetadata metadata) {
+        // With no @Path on the interface or method, OpenFeign has no URI template to reconfigure.
+        if (metadata.template().path().equals("/")) {
+            metadata.template().uri("/");
+        }
         metadata.template().decodeSlash(false);
     }
 }

@@ -17,6 +17,7 @@
 package com.palantir.conjure.java.client.jaxrs;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.collect.Iterables;
 import com.palantir.conjure.java.annotations.JaxRsClient;
 import com.palantir.conjure.java.annotations.JaxRsServer;
 import com.palantir.conjure.java.api.config.service.UserAgent;
@@ -24,14 +25,12 @@ import com.palantir.conjure.java.client.config.ClientConfiguration;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.CborDelegateDecoder;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.CborDelegateEncoder;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.EmptyContainerDecoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.EndpointNameHeaderEnrichmentContract;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.GuavaOptionalAwareContract;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.GuavaOptionalAwareDecoder;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.InputStreamDelegateDecoder;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.InputStreamDelegateEncoder;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.Java8OptionalAwareContract;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.Java8OptionalAwareDecoder;
-import com.palantir.conjure.java.client.jaxrs.feignimpl.MethodHeaderEnrichmentContract;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.NeverReturnNullDecoder;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.SlashEncodingContract;
 import com.palantir.conjure.java.client.jaxrs.feignimpl.TextDelegateDecoder;
@@ -46,16 +45,28 @@ import com.palantir.logsafe.Preconditions;
 import com.palantir.logsafe.Safe;
 import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.exceptions.SafeIllegalArgumentException;
+import com.palantir.logsafe.exceptions.SafeIllegalStateException;
 import feign.Contract;
+import feign.DefaultInvocationHandlerFactory;
 import feign.Feign;
+import feign.InvocationHandlerFactory.MethodHandler;
 import feign.Logger;
+import feign.MethodMetadata;
+import feign.Param;
 import feign.Request;
 import feign.RequestTemplate;
-import feign.Retryer;
+import feign.RetryPolicy;
+import feign.StandardEmptyQueryValueStrategy;
 import feign.Target;
 import feign.codec.Decoder;
 import feign.codec.Encoder;
-import feign.jackson.JacksonDecoder;
+import feign.template.UriUtils;
+import java.lang.annotation.Annotation;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** Not meant to be implemented outside of this library. */
@@ -112,12 +123,18 @@ abstract class AbstractFeignJaxRsClientBuilder {
         verifyClientUsageAnnotations(serviceClass);
         return Feign.builder()
                 .contract(createContract())
+                .invocationHandlerFactory((target, dispatch) -> {
+                    dispatch.replaceAll(AbstractFeignJaxRsClientBuilder::omitEmptyQueryCollections);
+                    return new DefaultInvocationHandlerFactory().create(target, dispatch);
+                })
                 .encoder(createEncoder(clientNameForLogging, jsonMapper, cborMapper))
                 .decoder(createDecoder(clientNameForLogging, jsonMapper, cborMapper))
                 .errorDecoder(new DialogueFeignClient.RemoteExceptionDecoder(runtime))
                 .client(new DialogueFeignClient(serviceClass, channel, runtime, FeignDialogueTarget.BASE_URL))
                 .logLevel(Logger.Level.NONE) // we use Dialogue for logging. (note that NONE is the default)
-                .retryer(new Retryer.Default(0, 0, 1)) // use dialogue retry mechanism only
+                .emptyQueryValueStrategy(StandardEmptyQueryValueStrategy.KEEP)
+                .decodeSlashInHeadersAndBody(false)
+                .retryPolicy(RetryPolicy.never()) // use dialogue retry mechanism only
                 .target(new FeignDialogueTarget<>(serviceClass, channel));
     }
 
@@ -127,7 +144,8 @@ abstract class AbstractFeignJaxRsClientBuilder {
      * which makes every client appear to use the same URL.
      */
     private static final class FeignDialogueTarget<T> implements Target<T> {
-        private static final String BASE_URL = "dialogue://feign";
+        // OpenFeign requires an HTTP(S) target. Dialogue selects the actual host.
+        private static final String BASE_URL = "https://feign.invalid";
 
         private final Class<T> serviceClass;
         private final Target<T> delegate;
@@ -180,19 +198,76 @@ abstract class AbstractFeignJaxRsClientBuilder {
         }
     }
 
+    // OpenFeign otherwise renders both an empty collection and a singleton empty string as "?name=".
+    private static MethodHandler omitEmptyQueryCollections(Method method, MethodHandler handler) {
+        if (method.isDefault()) {
+            return handler;
+        }
+        MethodHandler result = handler;
+        Annotation[][] annotations = method.getParameterAnnotations();
+        for (int i = 0; i < annotations.length; i++) {
+            for (Annotation annotation : annotations[i]) {
+                if (JaxRsJakartaCompatibility.Annotations.QUERY_PARAM.matches(annotation.annotationType())
+                        && Iterable.class.isAssignableFrom(method.getParameterTypes()[i])) {
+                    int index = i;
+                    MethodHandler delegate = result;
+                    result = args -> {
+                        if (args[index] instanceof Iterable<?> values && Iterables.isEmpty(values)) {
+                            args[index] = null;
+                        }
+                        return delegate.invoke(args);
+                    };
+                }
+            }
+        }
+        return result;
+    }
+
     private static Contract createContract() {
         Contract contract = new CompatibleJaxRsContract();
         contract = new GuavaOptionalAwareContract(contract);
         contract = new Java8OptionalAwareContract(contract);
-        contract = new SlashEncodingContract(contract);
-        contract = new MethodHeaderEnrichmentContract(contract);
-        contract = new EndpointNameHeaderEnrichmentContract(contract);
-        return contract;
+        Contract delegate = new SlashEncodingContract(contract);
+        return targetType -> {
+            List<MethodMetadata> methods = delegate.parseAndValidateMetadata(targetType);
+            methods.forEach(AbstractFeignJaxRsClientBuilder::configureExpanders);
+            return methods;
+        };
+    }
+
+    private static void configureExpanders(MethodMetadata metadata) {
+        Map<Integer, Param.Expander> expanders = new HashMap<>();
+        metadata.indexToExpanderClass().forEach((index, expanderClass) -> {
+            try {
+                expanders.put(index, expanderClass.getConstructor().newInstance());
+            } catch (ReflectiveOperationException e) {
+                throw new SafeIllegalStateException("Failed to instantiate parameter expander", e);
+            }
+        });
+
+        Annotation[][] annotations = metadata.method().getParameterAnnotations();
+        for (int i = 0; i < annotations.length; i++) {
+            for (Annotation annotation : annotations[i]) {
+                if (JaxRsJakartaCompatibility.Annotations.PATH_PARAM.matches(annotation.annotationType())
+                        || JaxRsJakartaCompatibility.Annotations.QUERY_PARAM.matches(annotation.annotationType())) {
+                    Param.Expander delegate = expanders.getOrDefault(i, Object::toString);
+                    expanders.put(i, value -> escapePercents(delegate.expand(value)));
+                }
+            }
+        }
+        metadata.indexToExpander(expanders);
+    }
+
+    private static String escapePercents(String value) {
+        // OpenFeign treats e.g. "%2F" as pre-encoded. JAX-RS parameters are always literal.
+        return value != null && value.indexOf('%') >= 0 && UriUtils.isEncoded(value, StandardCharsets.UTF_8)
+                ? value.replace("%", "%25")
+                : value;
     }
 
     private static Decoder createDecoder(
             @Safe String clientNameForLogging, ObjectMapper jsonMapper, ObjectMapper cborMapper) {
-        Decoder decoder = new JacksonDecoder(jsonMapper);
+        Decoder decoder = new ConjureFeignJacksonDecoder(jsonMapper);
         decoder = new CborDelegateDecoder(cborMapper, decoder);
         decoder = new TextDelegateDecoder(decoder);
         decoder = new InputStreamDelegateDecoder(clientNameForLogging, decoder);

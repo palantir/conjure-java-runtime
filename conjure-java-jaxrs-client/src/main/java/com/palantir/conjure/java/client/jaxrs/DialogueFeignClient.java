@@ -43,6 +43,7 @@ import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.UnsafeArg;
 import com.palantir.logsafe.exceptions.SafeIllegalStateException;
 import com.palantir.logsafe.exceptions.SafeUncheckedIoException;
+import feign.MethodMetadata;
 import feign.Request;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -53,15 +54,15 @@ import java.io.Reader;
 import java.io.SequenceInputStream;
 import java.io.StringReader;
 import java.net.URLDecoder;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
-import org.immutables.value.Value;
 
 /**
  * {@link DialogueFeignClient} is an adapter from {@link feign.Client} to {@link Channel Dialogue Channel}
@@ -80,7 +81,7 @@ final class DialogueFeignClient implements feign.Client {
     private final String serviceName;
     private final String version;
 
-    private final ConcurrentHashMap<FeignEndpointKey, EndpointChannel> endpointChannels = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, FeignEndpoint> endpoints = new ConcurrentHashMap<>();
 
     DialogueFeignClient(Class<?> jaxrsInterface, Channel channel, ConjureRuntime runtime, String baseUrl) {
         this.channel = Preconditions.checkNotNull(channel, "Channel is required");
@@ -100,17 +101,22 @@ final class DialogueFeignClient implements feign.Client {
 
         builder.body(requestBody(request));
 
-        request.headers().forEach((headerName, values) -> {
-            if (includeRequestHeader(headerName)) {
-                builder.putAllHeaderParams(headerName, values);
+        MethodMetadata method = request.requestTemplate().methodMetadata();
+        FeignEndpoint endpoint = endpoints.computeIfAbsent(method.configKey(), _key -> new FeignEndpoint(method));
+        // OpenFeign drops empty headers. The JAX-RS contract sends an empty value for absent optionals.
+        Map<String, Collection<String>> headers = request.headers();
+        for (String name : endpoint.headerNames) {
+            Collection<String> values = headers.get(name);
+            if (values == null) {
+                builder.putHeaderParams(name, "");
+            } else {
+                builder.putAllHeaderParams(name, values);
             }
-        });
-
-        EndpointChannel endpointChannel =
-                endpointChannels.computeIfAbsent(FeignEndpointKey.of(request), this::toEndpointChannel);
+        }
 
         try {
-            return runtime.clients().callBlocking(endpointChannel, builder.build(), FeignResponseDeserializer.INSTANCE);
+            return runtime.clients()
+                    .callBlocking(endpoint.endpointChannel, builder.build(), new FeignResponseDeserializer(request));
         } catch (UncheckedExecutionException e) {
             // Rethrow IOException to match standard feign behavior
             Throwable cause = e.getCause();
@@ -119,11 +125,6 @@ final class DialogueFeignClient implements feign.Client {
             }
             throw e;
         }
-    }
-
-    private EndpointChannel toEndpointChannel(FeignEndpointKey key) {
-        Endpoint endpoint = new FeignEndpoint(key.httpMethod(), key.endpointName());
-        return dialogueRequest -> channel.execute(endpoint, dialogueRequest);
     }
 
     private static boolean includeRequestHeader(String headerName) {
@@ -235,12 +236,12 @@ final class DialogueFeignClient implements feign.Client {
         }
 
         @Override
-        public Reader asReader() {
+        public Reader asReader(Charset charset) {
             InputStream inputStream = asInputStream();
             Integer maybeLength = length();
             if (maybeLength != null) {
                 int length = maybeLength;
-                if (length < 8192) {
+                if (length >= 0 && length < 8192) {
                     // Avoid InputStreamReader / HeapByteBuffer overhead for small (less than 8KiB) inputs,
                     // see https://github.com/FasterXML/jackson-core/pull/1081
                     // try to read an extra byte to determine if more bytes were provided than actual content-length
@@ -251,7 +252,7 @@ final class DialogueFeignClient implements feign.Client {
                         if (read <= length) {
                             // fully read input
                             inputStream.close();
-                            return new StringReader(new String(bytes, 0, read, StandardCharsets.UTF_8));
+                            return new StringReader(new String(bytes, 0, read, charset));
                         }
                         // input was larger than provided content length, fallback to stream path
                         inputStream = new SequenceInputStream(new ByteArrayInputStream(bytes), inputStream);
@@ -261,7 +262,7 @@ final class DialogueFeignClient implements feign.Client {
                     }
                 }
             }
-            return new InputStreamReader(inputStream, StandardCharsets.UTF_8);
+            return new InputStreamReader(inputStream, charset);
         }
 
         @Override
@@ -275,16 +276,16 @@ final class DialogueFeignClient implements feign.Client {
         }
     }
 
-    enum FeignResponseDeserializer implements Deserializer<feign.Response> {
-        INSTANCE;
+    private record FeignResponseDeserializer(Request request) implements Deserializer<feign.Response> {
 
         @Override
         public feign.Response deserialize(Response response) {
-            return feign.Response.create(
-                    response.code(),
-                    null,
-                    Multimaps.asMap((Multimap<String, String>) response.headers()),
-                    new DialogueResponseBody(response));
+            return feign.Response.builder()
+                    .request(request)
+                    .status(response.code())
+                    .headers(Multimaps.asMap((Multimap<String, String>) response.headers()))
+                    .body(new DialogueResponseBody(response))
+                    .build();
         }
 
         @Override
@@ -380,9 +381,15 @@ final class DialogueFeignClient implements feign.Client {
         private final HttpMethod httpMethod;
         private final String endpointName;
 
-        FeignEndpoint(HttpMethod httpMethod, String endpointName) {
-            this.httpMethod = httpMethod;
-            this.endpointName = endpointName;
+        private final List<String> headerNames;
+        private final EndpointChannel endpointChannel = request -> channel.execute(this, request);
+
+        FeignEndpoint(MethodMetadata metadata) {
+            this.httpMethod = HttpMethod.valueOf(metadata.template().method());
+            this.endpointName = metadata.method().getName();
+            this.headerNames = metadata.template().headers().keySet().stream()
+                    .filter(DialogueFeignClient::includeRequestHeader)
+                    .toList();
         }
 
         @Override
@@ -447,28 +454,6 @@ final class DialogueFeignClient implements feign.Client {
         @Override
         public String version() {
             return version;
-        }
-    }
-
-    @Value.Immutable(builder = false, prehash = true)
-    interface FeignEndpointKey {
-
-        @Value.Parameter
-        HttpMethod httpMethod();
-
-        @Value.Parameter
-        String method();
-
-        @Value.Parameter
-        String endpointName();
-
-        private static FeignEndpointKey of(Request request) {
-            return ImmutableFeignEndpointKey.of(
-                    HttpMethod.valueOf(request.method().toUpperCase(Locale.ENGLISH)),
-                    getFirstHeader(request, MethodHeaderEnrichmentContract.METHOD_HEADER)
-                            .orElse(""),
-                    getFirstHeader(request, EndpointNameHeaderEnrichmentContract.ENDPOINT_NAME_HEADER)
-                            .orElse("feign"));
         }
     }
 }

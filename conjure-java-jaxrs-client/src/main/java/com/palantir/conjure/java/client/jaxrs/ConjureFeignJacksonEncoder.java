@@ -25,10 +25,7 @@ import feign.codec.Encoder;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 
-/**
- * Similar to {@link feign.jackson.JacksonEncoder}, but optimized to avoid intermediate String representation of request
- * body. See upstream PR https://github.com/OpenFeign/feign/pull/989 .
- */
+/** Encode directly to UTF-8 bytes without an intermediate String. */
 final class ConjureFeignJacksonEncoder implements Encoder {
 
     private final ObjectMapper mapper;

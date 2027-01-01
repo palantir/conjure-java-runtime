@@ -26,7 +26,7 @@ import java.util.Map;
 
 /**
  * Base class that provides the structure for a delegating {@link Contract}. Delegates the initial
- * {@link #parseAndValidatateMetadata(Class)} call to the wrapped Contract and then calls {@link #processMetadata(Class,
+ * {@link #parseAndValidateMetadata(Class)} call to the wrapped Contract and then calls {@link #processMetadata(Class,
  * Method, MethodMetadata)} on all of the methods that have metadata from the initial call.
  */
 abstract class AbstractDelegatingContract implements Contract {
@@ -37,9 +37,15 @@ abstract class AbstractDelegatingContract implements Contract {
         this.delegate = delegate;
     }
 
-    @Override
+    /** @deprecated Use {@link #parseAndValidateMetadata(Class)}. Kept for clients compiled against Feign 8. */
+    @Deprecated
     public final List<MethodMetadata> parseAndValidatateMetadata(Class<?> targetType) {
-        List<MethodMetadata> mdList = delegate.parseAndValidatateMetadata(targetType);
+        return parseAndValidateMetadata(targetType);
+    }
+
+    @Override
+    public final List<MethodMetadata> parseAndValidateMetadata(Class<?> targetType) {
+        List<MethodMetadata> mdList = delegate.parseAndValidateMetadata(targetType);
 
         Map<String, MethodMetadata> methodMetadataByConfigKey = new LinkedHashMap<String, MethodMetadata>();
         for (MethodMetadata md : mdList) {

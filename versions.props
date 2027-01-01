@@ -4,7 +4,6 @@ com.github.ben-manes.caffeine:caffeine = 3.3.1
 com.google.code.findbugs:jsr305 = 3.0.2
 com.google.guava:guava = 33.8.0-jre
 com.netflix.concurrency-limits:* = 0.2.2
-com.netflix.feign:feign-*= 8.18.0
 com.palantir.conjure.java:* = 8.77.0
 com.palantir.conjure.java:conjure-lib = 8.107.0
 com.palantir.conjure.java.api:* = 2.85.0
@@ -23,6 +22,7 @@ com.palantir.tritium:* = 0.147.0
 com.squareup.okhttp3:* = 4.12.0
 # dependency-upgrader:ON
 io.dropwizard.metrics:* = 4.2.40
+io.github.openfeign:feign-core = 13.20
 io.reactivex.rxjava2:rxjava = 2.2.21
 org.apache.commons:commons-lang3 = 3.22.0
 org.assertj:assertj-core = 3.27.7
