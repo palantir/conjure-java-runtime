@@ -34,11 +34,15 @@ public final class TextDelegateEncoder implements Encoder {
 
     private final Encoder delegate;
 
+    /** @deprecated Use {@code JaxRsClient.create} to encode requests without Feign. */
+    @Deprecated
     public TextDelegateEncoder(Encoder delegate) {
         this.delegate = delegate;
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to encode requests without Feign. */
     @Override
+    @Deprecated
     public void encode(Object object, Type bodyType, RequestTemplate template) throws EncodeException {
         Collection<String> contentTypes =
                 HeaderAccessUtils.caseInsensitiveGet(template.headers(), HttpHeaders.CONTENT_TYPE);

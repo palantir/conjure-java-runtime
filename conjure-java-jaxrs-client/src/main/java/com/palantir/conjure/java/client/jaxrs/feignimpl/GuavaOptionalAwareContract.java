@@ -37,11 +37,15 @@ import java.util.stream.Collectors;
  */
 public final class GuavaOptionalAwareContract extends AbstractDelegatingContract {
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
+    @Deprecated
     public GuavaOptionalAwareContract(Contract delegate) {
         super(delegate);
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
     @Override
+    @Deprecated
     protected void processMetadata(Class<?> targetType, Method method, MethodMetadata metadata) {
         Class<?>[] parameterTypes = method.getParameterTypes();
         Annotation[][] annotations = method.getParameterAnnotations();

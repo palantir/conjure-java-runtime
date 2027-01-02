@@ -45,12 +45,16 @@ public final class CborDelegateEncoder implements Encoder {
     private final ObjectMapper cborMapper;
     private final Encoder delegate;
 
+    /** @deprecated Use {@code JaxRsClient.create} to encode requests without Feign. */
+    @Deprecated
     public CborDelegateEncoder(ObjectMapper cborMapper, Encoder delegate) {
         this.cborMapper = cborMapper;
         this.delegate = delegate;
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to encode requests without Feign. */
     @Override
+    @Deprecated
     public void encode(Object object, Type bodyType, RequestTemplate template) throws EncodeException {
         Collection<String> contentTypes =
                 HeaderAccessUtils.caseInsensitiveGet(template.headers(), HttpHeaders.CONTENT_TYPE);

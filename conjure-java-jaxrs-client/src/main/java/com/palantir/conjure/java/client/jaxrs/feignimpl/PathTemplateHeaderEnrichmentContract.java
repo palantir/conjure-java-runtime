@@ -37,11 +37,15 @@ public final class PathTemplateHeaderEnrichmentContract extends AbstractDelegati
     @Deprecated
     public static final char CLOSE_BRACE_REPLACEMENT = '\1';
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
+    @Deprecated
     public PathTemplateHeaderEnrichmentContract(Contract delegate) {
         super(delegate);
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
     @Override
+    @Deprecated
     protected void processMetadata(Class<?> _targetType, Method _method, MethodMetadata metadata) {
         metadata.template()
                 .header(

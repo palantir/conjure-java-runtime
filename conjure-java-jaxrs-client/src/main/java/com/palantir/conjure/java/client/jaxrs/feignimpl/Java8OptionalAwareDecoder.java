@@ -34,11 +34,15 @@ public final class Java8OptionalAwareDecoder implements Decoder {
 
     private final Decoder delegate;
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
+    @Deprecated
     public Java8OptionalAwareDecoder(Decoder delegate) {
         this.delegate = delegate;
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
     @Override
+    @Deprecated
     public Object decode(Response response, Type type) throws IOException, FeignException {
         if (RawTypes.get(type).equals(Optional.class)) {
             if (response.status() == 204) {

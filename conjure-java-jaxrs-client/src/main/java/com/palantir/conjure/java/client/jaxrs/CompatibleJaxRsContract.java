@@ -26,6 +26,7 @@ import feign.MethodMetadata;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.util.Collection;
+import java.util.List;
 import javax.annotation.Nullable;
 
 /**
@@ -36,7 +37,16 @@ import javax.annotation.Nullable;
  */
 public final class CompatibleJaxRsContract extends Contract.BaseContract {
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
     @Override
+    @Deprecated
+    public List<MethodMetadata> parseAndValidatateMetadata(Class<?> targetType) {
+        return super.parseAndValidatateMetadata(targetType);
+    }
+
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
+    @Override
+    @Deprecated
     protected void processAnnotationOnClass(MethodMetadata data, Class<?> clz) {
         Annotation path = Annotations.PATH.getAnnotation(clz);
         if (path != null) {
@@ -62,7 +72,9 @@ public final class CompatibleJaxRsContract extends Contract.BaseContract {
         }
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
     @Override
+    @Deprecated
     protected void processAnnotationOnMethod(MethodMetadata data, Annotation methodAnnotation, Method method) {
         Class<? extends Annotation> annotationType = methodAnnotation.annotationType();
         Annotation http = Annotations.HTTP_METHOD.getAnnotation(annotationType);
@@ -111,7 +123,9 @@ public final class CompatibleJaxRsContract extends Contract.BaseContract {
         data.template().header(HttpHeaders.CONTENT_TYPE, clientProduces);
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to bind JAX-RS interfaces directly to Dialogue. */
     @Override
+    @Deprecated
     protected boolean processAnnotationsOnParameter(MethodMetadata data, Annotation[] annotations, int paramIndex) {
         boolean isHttpParam = false;
         for (Annotation parameterAnnotation : annotations) {

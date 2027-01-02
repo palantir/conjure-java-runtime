@@ -26,8 +26,10 @@ import com.palantir.undertest.UndertowServerExtension;
 import feign.RequestTemplate;
 import feign.codec.Encoder;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -64,6 +66,22 @@ public final class InputStreamDelegateEncoderTest extends TestBase {
 
         inputStreamDelegateEncoder.encode(new ByteArrayInputStream(object), InputStream.class, requestTemplate);
         assertThat(requestTemplate.body()).isEqualTo(object);
+    }
+
+    @Test
+    public void closeFailureDoesNotDiscardEncodedBytes() {
+        byte[] data = bytes("data");
+        AtomicBoolean closed = new AtomicBoolean();
+        InputStream input = new ByteArrayInputStream(data) {
+            @Override
+            public void close() throws IOException {
+                closed.set(true);
+                throw new IOException("close failed");
+            }
+        };
+        inputStreamDelegateEncoder.encode(input, InputStream.class, requestTemplate);
+        assertThat(closed).isTrue();
+        assertThat(requestTemplate.body()).isEqualTo(data);
     }
 
     @Test

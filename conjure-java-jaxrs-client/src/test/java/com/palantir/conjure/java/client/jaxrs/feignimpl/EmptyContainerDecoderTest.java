@@ -120,7 +120,7 @@ public class EmptyContainerDecoderTest {
     }
 
     @Generated("com.palantir.conjure.java.types.AliasGenerator")
-    private static final class Alias1 {
+    public static final class Alias1 {
         private final Optional<String> value;
 
         private Alias1(Optional<String> value) {
@@ -155,7 +155,7 @@ public class EmptyContainerDecoderTest {
     }
 
     @Generated("com.palantir.conjure.java.types.AliasGenerator")
-    private static final class Alias2 {
+    public static final class Alias2 {
         private final OptionalInt value;
 
         private Alias2(OptionalInt value) {
@@ -190,7 +190,7 @@ public class EmptyContainerDecoderTest {
     }
 
     @Generated("com.palantir.conjure.java.types.AliasGenerator")
-    private static final class Alias3 {
+    public static final class Alias3 {
         private final OptionalDouble value;
 
         private Alias3(OptionalDouble value) {
@@ -225,7 +225,7 @@ public class EmptyContainerDecoderTest {
     }
 
     @Generated("com.palantir.conjure.java.types.AliasGenerator")
-    private static final class AliasAlias1 {
+    public static final class AliasAlias1 {
         private final Alias1 value;
 
         private AliasAlias1(Alias1 value) {

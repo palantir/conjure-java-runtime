@@ -25,6 +25,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.QueryParam;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -58,6 +59,10 @@ public final class JaxRsClientQueryParamHandlingTest extends TestBase {
         @GET
         @Path("/queryList")
         void queryList(@QueryParam("req") List<String> req);
+
+        @GET
+        @Path("/queryPair")
+        void queryPair(@QueryParam("req") String first, @QueryParam("req") String second);
     }
 
     @Test
@@ -65,5 +70,33 @@ public final class JaxRsClientQueryParamHandlingTest extends TestBase {
         proxy.queryList(Arrays.asList("str1", "str2"));
         RecordedRequest takeRequest = server.takeRequest();
         assertThat(takeRequest.getRequestLine()).isEqualTo("GET /queryList?req=str1&req=str2 HTTP/1.1");
+    }
+
+    @Test
+    public void nullElementRetainsItsPositionInTheQueryList() throws Exception {
+        proxy.queryList(Arrays.asList("a", null, "b"));
+        assertThat(server.takeRequest(5, TimeUnit.SECONDS).getPath()).isEqualTo("/queryList?req=a&req=null&req=b");
+    }
+
+    @Test
+    public void repeatedQueryParameterNamesPreserveBothArguments() throws Exception {
+        proxy.queryPair("first", "second");
+
+        assertThat(server.takeRequest(5, TimeUnit.SECONDS).getPath()).isEqualTo("/queryPair?req=first&req=second");
+    }
+
+    @Test
+    public void emptyListOmitsTheQueryParameter() throws Exception {
+        proxy.queryList(List.of());
+
+        assertThat(server.takeRequest(5, TimeUnit.SECONDS).getPath()).isEqualTo("/queryList");
+    }
+
+    @Test
+    public void queryListPreservesDuplicatesAndLiteralDelimiters() throws Exception {
+        proxy.queryList(List.of("a,b", "", "a,b", "a+b c", "x=y&z", "%2F", "é"));
+
+        assertThat(server.takeRequest(5, TimeUnit.SECONDS).getPath())
+                .isEqualTo("/queryList?req=a%2Cb&req=&req=a%2Cb&req=a%2Bb%20c&req=x=y%26z&req=%252F&req=%C3%A9");
     }
 }

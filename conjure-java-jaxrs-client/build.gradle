@@ -7,9 +7,8 @@ dependencies {
     api project(":client-config")
     api project(":conjure-java-legacy-clients")
     api "com.google.code.findbugs:jsr305"
-    // TODO(dsanduleac): Should be implementation, but can't because we expose feign.TextDelegateEncoder
+    // Public legacy adapters expose Feign 8 types. Dialogue handles all JAX-RS calls.
     api "com.netflix.feign:feign-core", {
-        // prefer jakarta.ws.rs:jakarta.ws.rs-api
         exclude group: 'javax.ws.rs', module: 'javax.ws.rs-api'
     }
     api "com.palantir.dialogue:dialogue-target"
@@ -29,18 +28,14 @@ dependencies {
     implementation 'com.palantir.tritium:tritium-registry'
     implementation 'io.dropwizard.metrics:metrics-core'
 
-    annotationProcessor "org.immutables:value"
-    compileOnly 'org.immutables:value::annotations'
-
     implementation project(":conjure-java-jackson-serialization")
     implementation "com.google.guava:guava"
     implementation "com.github.ben-manes.caffeine:caffeine"
-    implementation "com.netflix.feign:feign-jackson"
     testImplementation project(":conjure-java-jersey-jakarta-server")
     testImplementation project(':keystores')
     testImplementation project(':undertow-jakarta-testing')
-    testImplementation "com.netflix.feign:feign-jackson"
     testImplementation "com.squareup.okhttp3:mockwebserver"
+    testImplementation 'javax.ws.rs:javax.ws.rs-api'
     testImplementation "org.junit.jupiter:junit-jupiter"
     testImplementation 'org.junit.jupiter:junit-jupiter-api'
     testImplementation 'org.junit.jupiter:junit-jupiter-params'
@@ -49,10 +44,14 @@ dependencies {
     testImplementation "com.palantir.safe-logging:preconditions-assertj"
 }
 
-// feign.DefaultMethodHandler sets Lookup.IMPL_LOOKUP accessible resulting in
-// InaccessibleObjectException: Unable to make field static final java.lang.invoke.MethodHandles$Lookup
-// java.lang.invoke.MethodHandles$Lookup.IMPL_LOOKUP accessible: module java.base does not
-// "opens java.lang.invoke" to unnamed module
-moduleJvmArgs {
-    opens 'java.base/java.lang.invoke'
+// The normal suite has both APIs. Also initialize the client's annotation lookup with each API alone.
+['javax': 'jakarta', 'jakarta': 'javax'].each { namespace, other ->
+    def isolatedTest = tasks.register("test${namespace.capitalize()}Only", Test) {
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath.filter { !it.name.startsWith("${other}.ws.rs-api-") }
+        useJUnitPlatform()
+        include '**/JaxRsClientNamespaceTest.class'
+        filter.includeTestsMatching("*.JaxRsClientNamespaceTest.${namespace}Service")
+    }
+    tasks.named('check') { dependsOn isolatedTest }
 }

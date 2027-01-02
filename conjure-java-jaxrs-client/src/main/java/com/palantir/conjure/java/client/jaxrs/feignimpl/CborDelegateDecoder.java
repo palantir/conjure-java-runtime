@@ -42,12 +42,16 @@ public final class CborDelegateDecoder implements Decoder {
     private final ObjectMapper cborMapper;
     private final Decoder delegate;
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
+    @Deprecated
     public CborDelegateDecoder(ObjectMapper cborMapper, Decoder delegate) {
         this.cborMapper = cborMapper;
         this.delegate = delegate;
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
     @Override
+    @Deprecated
     public Object decode(Response response, Type type) throws IOException, FeignException {
         Collection<String> contentTypes =
                 HeaderAccessUtils.caseInsensitiveGet(response.headers(), HttpHeaders.CONTENT_TYPE);

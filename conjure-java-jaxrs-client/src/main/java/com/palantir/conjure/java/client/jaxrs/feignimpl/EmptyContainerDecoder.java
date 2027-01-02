@@ -53,6 +53,8 @@ public final class EmptyContainerDecoder implements Decoder {
     private final LoadingCache<Type, Object> blankInstanceCache;
     private final Decoder delegate;
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
+    @Deprecated
     public EmptyContainerDecoder(ObjectMapper mapper, Decoder delegate) {
         this.delegate = delegate;
         this.blankInstanceCache = Caffeine.newBuilder()
@@ -61,7 +63,9 @@ public final class EmptyContainerDecoder implements Decoder {
                 .build(new BlankInstanceLoader(mapper));
     }
 
+    /** @deprecated Use {@code JaxRsClient.create} to decode responses without Feign. */
     @Override
+    @Deprecated
     public Object decode(Response response, Type type) throws IOException {
         Object delegateResult = delegate.decode(response, type);
 

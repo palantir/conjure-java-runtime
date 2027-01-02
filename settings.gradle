@@ -10,6 +10,7 @@ buildscript {
 apply plugin: 'com.palantir.jdks.settings'
 rootProject.name = 'conjure-java-runtime'
 
+include 'benchmarks'
 include 'conjure-java-annotations'
 include 'conjure-java-jaxrs-client'
 include 'conjure-scala-jaxrs-client'
