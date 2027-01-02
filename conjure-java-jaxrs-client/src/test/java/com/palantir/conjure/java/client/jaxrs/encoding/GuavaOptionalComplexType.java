@@ -14,38 +14,47 @@
  * limitations under the License.
  */
 
-package com.palantir.conjure.java.client.jaxrs.feignimpl;
+package com.palantir.conjure.java.client.jaxrs.encoding;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.google.common.base.MoreObjects;
 import java.nio.file.Path;
-import java.util.Optional;
 
-public final class Java8ComplexType {
-    private final Optional<Java8ComplexType> nested;
-    private final Optional<String> string;
+public final class GuavaOptionalComplexType {
+    private final com.google.common.base.Optional<GuavaOptionalComplexType> nested;
+    private final com.google.common.base.Optional<String> string;
     private final Path path;
 
     @JsonCreator
-    public Java8ComplexType(
-            @JsonProperty("nested") Optional<Java8ComplexType> nested,
-            @JsonProperty("string") Optional<String> string,
+    public GuavaOptionalComplexType(
+            @JsonProperty("nested") com.google.common.base.Optional<GuavaOptionalComplexType> nested,
+            @JsonProperty("string") com.google.common.base.Optional<String> string,
             @JsonProperty("path") Path path) {
         this.nested = nested;
         this.string = string;
         this.path = path;
     }
 
-    public Optional<Java8ComplexType> getNested() {
+    public com.google.common.base.Optional<GuavaOptionalComplexType> getNested() {
         return nested;
     }
 
-    public Optional<String> getString() {
+    public com.google.common.base.Optional<String> getString() {
         return string;
     }
 
     public Path getPath() {
         return path;
+    }
+
+    @Override
+    public String toString() {
+        return MoreObjects.toStringHelper(this)
+                .add("nested", nested)
+                .add("string", string)
+                .add("path", path)
+                .toString();
     }
 
     @Override
@@ -57,7 +66,7 @@ public final class Java8ComplexType {
             return false;
         }
 
-        Java8ComplexType that = (Java8ComplexType) other;
+        GuavaOptionalComplexType that = (GuavaOptionalComplexType) other;
 
         if (nested != null ? !nested.equals(that.nested) : that.nested != null) {
             return false;
@@ -74,10 +83,5 @@ public final class Java8ComplexType {
         result = 31 * result + (string != null ? string.hashCode() : 0);
         result = 31 * result + (path != null ? path.hashCode() : 0);
         return result;
-    }
-
-    @Override
-    public String toString() {
-        return "Java8ComplexType{" + "nested=" + nested + ", string=" + string + ", path=" + path + '}';
     }
 }

@@ -29,7 +29,9 @@ import com.palantir.conjure.java.dialogue.serde.DefaultConjureRuntime;
 import com.palantir.dialogue.DialogueException;
 import com.palantir.dialogue.Response;
 import com.palantir.dialogue.ResponseAttachments;
-import feign.codec.DecodeException;
+import com.palantir.logsafe.SafeArg;
+import com.palantir.logsafe.exceptions.SafeUncheckedIoException;
+import com.palantir.logsafe.testing.Assertions;
 import jakarta.ws.rs.GET;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -89,7 +91,7 @@ public final class JaxRsClientResponseBodyTest {
     @Test
     public void malformedJsonClosesTheResponse() {
         StreamingResponse response = new StreamingResponse(200, new byte[] {'['}, 1);
-        assertThatThrownBy(() -> client(response).list()).isInstanceOf(DecodeException.class);
+        assertThatThrownBy(() -> client(response).list()).isInstanceOf(SafeUncheckedIoException.class);
         assertThat(response.closed).isTrue();
     }
 
@@ -99,7 +101,7 @@ public final class JaxRsClientResponseBodyTest {
         for (String body : List.of(" \r\n", " ".repeat(9100))) {
             StreamingResponse response = jsonResponse(body, chunked);
             assertThatThrownBy(() -> client(response).list())
-                    .isInstanceOf(DecodeException.class)
+                    .isInstanceOf(SafeUncheckedIoException.class)
                     .hasCauseInstanceOf(MismatchedInputException.class);
             assertThat(response.closed).isTrue();
         }
@@ -150,9 +152,7 @@ public final class JaxRsClientResponseBodyTest {
     public void unsupportedTextCharsetFailsAndClosesResponse() {
         StreamingResponse response = new StreamingResponse(
                 200, new byte[] {1}, ImmutableListMultimap.of("Content-Type", "text/plain; charset=unsupported"));
-        assertThatThrownBy(() -> client(response).value())
-                .isInstanceOf(DecodeException.class)
-                .hasCauseInstanceOf(UnsupportedCharsetException.class);
+        assertThatThrownBy(() -> client(response).value()).isInstanceOf(UnsupportedCharsetException.class);
         assertThat(response.closed).isTrue();
     }
 
@@ -161,21 +161,17 @@ public final class JaxRsClientResponseBodyTest {
     public void scalarReturnTypeRejectsEmptyAndNullBodies(String body) {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         StreamingResponse response = new StreamingResponse(200, bytes, bytes.length);
-        assertThatThrownBy(() -> client(response).value())
-                .isInstanceOf(DecodeException.class)
-                .hasCauseInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> client(response).value()).isInstanceOf(NullPointerException.class);
         assertThat(response.closed).isTrue();
     }
 
     @Test
     public void unexpectedNullBodyReportsResponseStatus() {
         StreamingResponse response = new StreamingResponse(201, new byte[0], 0);
-        assertThatThrownBy(() -> client(response).value())
-                .isInstanceOf(DecodeException.class)
-                .cause()
+        Assertions.assertThatLoggableExceptionThrownBy(() -> client(response).value())
                 .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("Unexpected null body")
-                .hasMessageContaining("201");
+                .hasLogMessage("Unexpected null body")
+                .containsArgs(SafeArg.of("status", 201));
         assertThat(response.closed).isTrue();
     }
 
@@ -197,38 +193,9 @@ public final class JaxRsClientResponseBodyTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {-1, 2})
-    public void invalidContentLengthBoundsBufferingAndPreservesTheStream(int length) throws IOException {
-        byte[] bytes = new byte[16 * 1024];
-        bytes[0] = 5;
-        bytes[bytes.length - 1] = 9;
-        StreamingResponse response = new StreamingResponse(200, bytes, length);
-        try (feign.Response raw = client(response).legacy()) {
-            assertThat(response.closed).isFalse();
-            assertThat(raw.body().length()).isNull();
-            assertThat(response.body().available()).isGreaterThan(0);
-            assertThat(raw.body().asInputStream().readAllBytes()).isEqualTo(bytes);
-        }
-        assertThat(response.closed).isTrue();
-    }
-
     @Test
-    public void smallResponseIsRepeatableAndReleasesTransportBeforeReturning() throws IOException {
-        byte[] bytes = new byte[] {1, 2, 3};
-        StreamingResponse response = new StreamingResponse(200, bytes, bytes.length);
-        try (feign.Response raw = client(response).legacy()) {
-            assertThat(response.closed).isTrue();
-            assertThat(raw.body().isRepeatable()).isTrue();
-            assertThat(raw.body().length()).isEqualTo(bytes.length);
-            assertThat(raw.body().asInputStream().readAllBytes()).isEqualTo(bytes);
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
     @Timeout(10)
-    public void asynchronousChannelsReadResponseBodiesOnTheCallerThread(boolean legacy) throws IOException {
+    public void asynchronousChannelsReadResponseBodiesOnTheCallerThread() {
         StreamingResponse response = jsonResponse("\"abc\"", false);
         ExecutorService worker = Executors.newSingleThreadExecutor();
         try {
@@ -247,13 +214,7 @@ public final class JaxRsClientResponseBodyTest {
                         };
                     },
                     DefaultConjureRuntime.builder().build());
-            if (legacy) {
-                try (feign.Response raw = client.legacy()) {
-                    assertThat(raw.body().isRepeatable()).isTrue();
-                }
-            } else {
-                assertThat(client.value()).isEqualTo("abc");
-            }
+            assertThat(client.value()).isEqualTo("abc");
             assertThat(response.bodyAccess).isSameAs(Thread.currentThread());
             assertThat(response.closed).isTrue();
         } finally {
@@ -287,9 +248,6 @@ public final class JaxRsClientResponseBodyTest {
     private interface Service {
         @GET
         Response get();
-
-        @GET
-        feign.Response legacy();
 
         @GET
         InputStream binary();

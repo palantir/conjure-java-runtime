@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.palantir.conjure.java.client.jaxrs.ExtensionsWrapper.BeforeAndAfter;
 import com.palantir.conjure.java.okhttp.NoOpHostEventsSink;
-import feign.codec.EncodeException;
+import com.palantir.logsafe.exceptions.SafeUncheckedIoException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.FormParam;
 import jakarta.ws.rs.HeaderParam;
@@ -135,19 +135,20 @@ public final class JaxRsClientRequestBodyTest extends TestBase {
     }
 
     @Test
-    public void unsupportedTextBodyFailsAsAnEncodingError() {
-        assertThatThrownBy(() -> client.invalidText(1)).isInstanceOf(EncodeException.class);
+    public void unsupportedTextBodyFailsBeforeDispatch() {
+        assertThatThrownBy(() -> client.invalidText(1)).isInstanceOf(IllegalArgumentException.class);
         assertThat(server.getResource().getRequestCount()).isZero();
     }
 
     @Test
-    public void encodingErrorsPreserveTheOriginalFailure() {
+    public void encodingErrorsPreserveTheOriginalFailure() throws IOException {
+        InputStream closed = InputStream.nullInputStream();
+        closed.close();
+        assertThatThrownBy(() -> client.binary(closed))
+                .isInstanceOf(SafeUncheckedIoException.class)
+                .hasCauseInstanceOf(IOException.class);
         UncheckedIOException readFailure = new UncheckedIOException(new IOException("read failed"));
-        assertThatThrownBy(() -> client.binary(failingStream(readFailure)))
-                .isInstanceOf(EncodeException.class)
-                .hasCause(readFailure);
-        EncodeException encodeFailure = new EncodeException("encoding failed");
-        assertThatThrownBy(() -> client.binary(failingStream(encodeFailure))).isSameAs(encodeFailure);
+        assertThatThrownBy(() -> client.binary(failingStream(readFailure))).isSameAs(readFailure);
         assertThat(server.getResource().getRequestCount()).isZero();
     }
 

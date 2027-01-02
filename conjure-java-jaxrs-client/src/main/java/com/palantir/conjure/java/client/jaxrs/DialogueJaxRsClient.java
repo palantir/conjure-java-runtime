@@ -27,7 +27,7 @@ import com.palantir.dialogue.Deserializer;
 import com.palantir.dialogue.EndpointChannel;
 import com.palantir.dialogue.Response;
 import com.palantir.logsafe.Safe;
-import feign.RetryableException;
+import com.palantir.logsafe.exceptions.SafeUncheckedIoException;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.InvocationHandler;
@@ -93,7 +93,7 @@ final class DialogueJaxRsClient extends AbstractInvocationHandler {
                     clients.callBlocking(binding.channel(), binding.endpoint().request(args), RawResponse.INSTANCE);
         } catch (UncheckedExecutionException e) {
             if (e.getCause() instanceof IOException cause) {
-                throw new RetryableException("I/O error executing JAX-RS request", cause, null);
+                throw new SafeUncheckedIoException("I/O error executing JAX-RS request", cause);
             }
             throw e;
         }

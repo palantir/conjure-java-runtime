@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package com.palantir.conjure.java.client.jaxrs.feignimpl;
+package com.palantir.conjure.java.client.jaxrs.encoding;
 
 import com.google.common.collect.ImmutableMap;
 import com.palantir.conjure.java.server.jersey.ConjureJerseyFeature;

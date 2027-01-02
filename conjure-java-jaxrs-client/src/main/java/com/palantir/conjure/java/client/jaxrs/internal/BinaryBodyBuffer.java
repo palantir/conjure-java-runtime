@@ -23,7 +23,7 @@ import com.palantir.tritium.metrics.registry.SharedTaggedMetricRegistries;
 import java.io.IOException;
 import java.io.InputStream;
 
-/** Shared by the direct client and legacy binary adapters to retain the existing buffering meters. */
+/** Tracks buffered binary request and response sizes. */
 public final class BinaryBodyBuffer {
     private final Meter meter;
 
@@ -57,7 +57,7 @@ public final class BinaryBodyBuffer {
             try {
                 input.close();
             } catch (IOException ignored) {
-                // Preserve the buffered bytes or the original read failure, as in Feign 8.
+                // Preserve the buffered bytes or the original read failure.
             }
         }
     }

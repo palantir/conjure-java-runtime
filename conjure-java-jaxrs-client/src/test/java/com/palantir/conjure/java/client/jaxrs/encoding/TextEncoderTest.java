@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package com.palantir.conjure.java.client.jaxrs.feignimpl;
+package com.palantir.conjure.java.client.jaxrs.encoding;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -27,6 +27,8 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.MediaType;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -56,11 +58,12 @@ public final class TextEncoderTest extends TestBase {
     }
 
     @Test
-    public void testTextEncoder_doesNotPerformJsonEscapting() throws InterruptedException {
+    public void testTextEncoder_doesNotPerformJsonEscaping() throws InterruptedException {
         String testString = "\"string\"";
         service.post(testString);
 
-        RecordedRequest request = server.takeRequest();
+        RecordedRequest request = server.takeRequest(5, TimeUnit.SECONDS);
+        assertThat(request.getHeader("Content-Type")).isEqualTo(MediaType.TEXT_PLAIN);
         assertThat(request.getBody().readUtf8()).isEqualTo(testString);
     }
 
@@ -69,6 +72,29 @@ public final class TextEncoderTest extends TestBase {
         service.postQuoted("example");
 
         assertThat(server.takeRequest(5, TimeUnit.SECONDS).getBody().readUtf8()).isEqualTo("\"example\"");
+    }
+
+    @Test
+    public void defaultAndExplicitJsonBodiesUseJsonEscaping() throws InterruptedException {
+        server.enqueue(new MockResponse().setBody("{}"));
+        service.postDefault("\"string\"");
+        service.postJson("\"string\"");
+
+        for (int index = 0; index < 2; index++) {
+            RecordedRequest request = server.takeRequest(5, TimeUnit.SECONDS);
+            assertThat(request.getHeader("Content-Type")).isEqualTo(MediaType.APPLICATION_JSON);
+            assertThat(request.getBody().readUtf8()).isEqualTo("\"\\\"string\\\"\"");
+        }
+    }
+
+    @Test
+    public void binaryRequestPreservesArbitraryBytes() throws InterruptedException {
+        byte[] bytes = new byte[] {0, -1, 5, 9};
+        service.postBinary(new ByteArrayInputStream(bytes));
+
+        RecordedRequest request = server.takeRequest(5, TimeUnit.SECONDS);
+        assertThat(request.getHeader("Content-Type")).isEqualTo(MediaType.APPLICATION_OCTET_STREAM);
+        assertThat(request.getBody().readByteArray()).isEqualTo(bytes);
     }
 
     @Path("/")
@@ -80,5 +106,16 @@ public final class TextEncoderTest extends TestBase {
         @POST
         @Consumes(MediaType.TEXT_PLAIN)
         Object post(String test);
+
+        @POST
+        Object postDefault(String value);
+
+        @POST
+        @Consumes(MediaType.APPLICATION_JSON)
+        Object postJson(String value);
+
+        @POST
+        @Consumes(MediaType.APPLICATION_OCTET_STREAM)
+        Object postBinary(InputStream value);
     }
 }

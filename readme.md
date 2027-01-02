@@ -52,23 +52,27 @@ The `JaxRsClient#create` factory comes in two flavours: one for creating immutab
 `ClientConfiguration`, and one for creating mutable clients whose configuration (e.g., server URLs, timeouts, SSL
 configuration, etc.) changes when the underlying `ClientConfiguration` changes.
 
-### Feign 8 compatibility
+### Migrating from Feign
 
-`JaxRsClient.create` and `JaxRsScalaClient.create` read `javax.ws.rs` and `jakarta.ws.rs` annotations
-and bind each method directly to Dialogue. Dialogue handles URL encoding, connections, timeouts,
-retries and failover. The client uses the configured Jackson mappers for JSON and CBOR.
+The Java and Scala factories read `javax.ws.rs` and `jakarta.ws.rs` annotations and bind each method to
+Dialogue. Both factories keep their existing signatures. Dialogue handles URL encoding, connections,
+timeouts, retries and failover. The published clients have no dependency on Netflix Feign or OpenFeign.
 
-Methods and constructors that expose Feign types are deprecated. The adapters and raw
-`feign.Response` return type still use `com.netflix.feign:feign-core:8.18.0`.
-Do not combine it with OpenFeign. Both libraries define `feign.*`. The client no longer depends on
-`feign-jackson`. If your application imports that library, declare it directly.
+**This is a breaking change for users of the Feign APIs.** Before upgrading, check your service interfaces,
+error handling and dependency declarations.
 
-To prepare for removal of Feign, use the factories above and return `com.palantir.dialogue.Response`
-for raw endpoints. Both raw types expose the final response after Dialogue applies its transport policy.
-Check `code()` for errors yourself. Read headers with `getFirstHeader(name)` and the body with
-`body()`. Close raw responses with try-with-resources on every status code. A raw Dialogue response
-streams the body once. A raw Feign response can still buffer small bodies for repeat reads. Typed
-`InputStream` parameters and return values buffer the entire payload.
+- Replace a raw `feign.Response` return type with `com.palantir.dialogue.Response`. Read the status with
+  `code()`, headers with `getFirstHeader(name)` or `headers()`, and the body with `body()`.
+  Check the final status after Dialogue applies its transport policy and handle errors yourself.
+  Read the stream once and close the response on every status code with
+  try-with-resources, even for small bodies. Typed return values still close the response automatically.
+- Use `JaxRsClient.create` or `JaxRsScalaClient.create`. The old builders, `CompatibleJaxRsContract`
+  and the `feignimpl` helpers are removed. Applications that use Feign independently must declare it
+  directly. Remove dependencies that existed solely to support this client.
+- Replace catches for Feign exceptions. Jackson I/O failures now use `SafeUncheckedIoException` with
+  the original cause. Dialogue still maps network failures, remote errors and QoS responses.
+- The `feign.client.dangerous.buffering` metric keeps its historical name. Typed `InputStream` arguments
+  and return values still buffer the entire payload. Use a raw Dialogue response for large downloads.
 
 See the [JAX-RS benchmark results and trade-offs](benchmarks/README.md).
 
@@ -205,7 +209,7 @@ Provides utilities for relaying service errors across service boundaries (see be
 
 # API Contract
 
-conjure-java-runtime makes the following opinionated customizations to the standard Dropwizard and Dialogue behavior.
+The following rules apply to Dropwizard servers and JAX-RS clients.
 
 #### Object serialization/deserialization
 

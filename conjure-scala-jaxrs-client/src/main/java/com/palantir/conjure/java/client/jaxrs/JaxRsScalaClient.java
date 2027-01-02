@@ -16,24 +16,28 @@
 
 package com.palantir.conjure.java.client.jaxrs;
 
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.dataformat.cbor.databind.CBORMapper;
 import com.google.common.reflect.Reflection;
 import com.palantir.conjure.java.api.config.service.UserAgent;
 import com.palantir.conjure.java.client.config.ClientConfiguration;
 import com.palantir.conjure.java.ext.refresh.Refreshable;
 import com.palantir.conjure.java.ext.refresh.RefreshableProxyInvocationHandler;
 import com.palantir.conjure.java.okhttp.HostEventsSink;
+import com.palantir.conjure.java.serialization.ScalaObjectMappers;
 
 /** Variant of {@link JaxRsClient} with additional scala serialization support. */
 public final class JaxRsScalaClient {
+
+    private static final JsonMapper JSON_MAPPER = ScalaObjectMappers.newClientJsonMapper();
+    private static final CBORMapper CBOR_MAPPER = ScalaObjectMappers.newClientCborMapper();
 
     private JaxRsScalaClient() {}
 
     /** See {@link JaxRsClient}. */
     public static <T> T create(
             Class<T> serviceClass, UserAgent userAgent, HostEventsSink hostEventsSink, ClientConfiguration config) {
-        return new FeignJaxRsScalaClientBuilder(config)
-                .hostEventsSink(hostEventsSink)
-                .build(serviceClass, userAgent);
+        return JaxRsClient.create(serviceClass, userAgent, hostEventsSink, config, JSON_MAPPER, CBOR_MAPPER);
     }
 
     /** See {@link JaxRsClient}. */

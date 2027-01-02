@@ -1,16 +1,15 @@
 # JAX-RS client performance
 
-The client reads JAX-RS annotations at creation time and binds each method to a Dialogue channel.
-It passes values to Dialogue for URL encoding and uses the configured Jackson mappers directly.
-The public Feign 8 adapters still work. Calls use Feign types only for legacy raw responses and
-exceptions. See [Feign 8 compatibility](../readme.md#feign-8-compatibility).
+The Java and Scala clients bind JAX-RS methods directly to Dialogue. This change removes the
+Feign 8 compatibility layer. See the [migration guide](../readme.md#migrating-from-feign) for
+changes to raw responses, exception handling and the public adapters.
 
-## Direct binding with Feign 8 compatibility
+## Removing the last Feign dependency
 
-The baseline is `develop` at `6dea5825`. The earlier OpenFeign metadata run used `5c8bdff7`, which already
-called Dialogue directly but parsed contracts and used fallback codecs through OpenFeign 13.20.
-The Feign 8 compatibility column uses the direct annotation parser and codecs at `0c7af988`.
-Neither direct client uses the Feign invocation or retry loop.
+The upstream baseline is `develop` at `6dea5825`. The [parent draft](https://github.com/palantir/conjure-java-runtime/pull/3787)
+at `0c7af988` uses Netflix Feign core 8.18.0 for public adapters, raw Feign responses and exceptions.
+The [second draft](https://github.com/palantir/conjure-java-runtime/pull/3788) uses the same direct
+binder without either Feign distribution. All three revisions ran the same benchmark from `accd13e9`.
 
 Each revision ran the same JMH 1.37 benchmarks on Corretto 21 and 25. Four workers shared a client
 except in the creation benchmark, which binds a three-method interface to an existing channel.
@@ -19,36 +18,30 @@ and include URL rendering. Runs used CPUs 8–15, two forks, G1, a fixed 512 MiB
 intervals each for warmup and measurement. Throughput shows the mean and the half-width of the
 99.9% confidence interval. B/op is the GC profiler's normalized allocation. Ratios compare means.
 
-| JDK | Workload | develop ops/s | OpenFeign metadata ops/s | Feign 8 compatibility ops/s | develop B/op | OpenFeign metadata B/op | Feign 8 compatibility B/op | vs develop | vs OpenFeign metadata |
+| JDK | Workload | develop ops/s | #3787 ops/s | #3788 ops/s | develop B/op | #3787 B/op | #3788 B/op | vs develop | vs #3787 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 21 | Create client | 77,777 ± 1,543 | 79,213 ± 6,876 | 118,850 ± 40,089 | 68,744 | 66,632 | 24,560 | 1.53× | 1.50× |
-| 21 | GET 204 | 1,604,256 ± 161,379 | 8,235,706 ± 420,687 | 8,646,562 ± 119,224 | 6,088 | 1,524 | 1,504 | 5.39× | 1.05× |
-| 21 | GET JSON | 544,248 ± 26,675 | 2,104,877 ± 74,627 | 1,380,431 ± 605,404 | 16,364 | 4,460 | 4,532 | 2.54× | 0.66× |
-| 21 | POST JSON | 631,290 ± 301,527 | 3,815,713 ± 177,482 | 3,651,336 ± 68,952 | 11,705 | 3,028 | 3,064 | 5.78× | 0.96× |
-| 21 | HTTP GET | 36,276 ± 3,489 | 46,692 ± 1,350 | 42,337 ± 10,121 | 29,567 | 15,139 | 15,107 | 1.17× | 0.91× |
-| 25 | Create client | 193,621 ± 2,024 | 92,378 ± 2,214 | 254,239 ± 30,400 | 36,584 | 60,044 | 19,096 | 1.31× | 2.75× |
-| 25 | GET 204 | 1,872,563 ± 38,115 | 6,912,927 ± 1,209,307 | 8,427,878 ± 974,108 | 5,728 | 1,540 | 1,432 | 4.50× | 1.22× |
-| 25 | GET JSON | 582,792 ± 11,653 | 2,292,204 ± 138,547 | 1,862,094 ± 457,600 | 14,796 | 4,412 | 4,408 | 3.20× | 0.81× |
-| 25 | POST JSON | 884,925 ± 68,007 | 2,531,623 ± 720,510 | 2,618,947 ± 1,275,260 | 11,376 | 2,696 | 2,604 | 2.96× | 1.03× |
-| 25 | HTTP GET | 39,045 ± 7,060 | 36,533 ± 14,577 | 50,658 ± 1,621 | 28,736 | 15,022 | 15,050 | 1.30× | 1.39× |
+| 21 | Create client | 77,777 ± 1,543 | 118,850 ± 40,089 | 205,303 ± 3,152 | 68,744 | 24,560 | 24,540 | 2.64× | 1.73× |
+| 21 | GET 204 | 1,604,256 ± 161,379 | 8,646,562 ± 119,224 | 6,779,489 ± 1,513,201 | 6,088 | 1,504 | 1,520 | 4.23× | 0.78× |
+| 21 | GET JSON | 544,248 ± 26,675 | 1,380,431 ± 605,404 | 2,128,770 ± 89,652 | 16,364 | 4,532 | 4,496 | 3.91× | 1.54× |
+| 21 | POST JSON | 631,290 ± 301,527 | 3,651,336 ± 68,952 | 3,234,953 ± 536,818 | 11,705 | 3,064 | 2,940 | 5.12× | 0.89× |
+| 21 | HTTP GET | 36,276 ± 3,489 | 42,337 ± 10,121 | 46,006 ± 7,639 | 29,567 | 15,107 | 15,165 | 1.27× | 1.09× |
+| 25 | Create client | 193,621 ± 2,024 | 254,239 ± 30,400 | 268,184 ± 6,633 | 36,584 | 19,096 | 19,580 | 1.39× | 1.05× |
+| 25 | GET 204 | 1,872,563 ± 38,115 | 8,427,878 ± 974,108 | 8,761,300 ± 163,232 | 5,728 | 1,432 | 1,448 | 4.68× | 1.04× |
+| 25 | GET JSON | 582,792 ± 11,653 | 1,862,094 ± 457,600 | 2,153,453 ± 106,395 | 14,796 | 4,408 | 4,436 | 3.70× | 1.16× |
+| 25 | POST JSON | 884,925 ± 68,007 | 2,618,947 ± 1,275,260 | 4,157,216 ± 73,870 | 11,376 | 2,604 | 2,576 | 4.70× | 1.59× |
+| 25 | HTTP GET | 39,045 ± 7,060 | 50,658 ± 1,621 | 44,899 ± 10,921 | 28,736 | 15,050 | 15,022 | 1.15× | 0.89× |
 
-The direct client processed 2.54–5.78× as many in-process requests per second as upstream.
-Mean loopback HTTP throughput rose 17% on JDK 21 and 30% on JDK 25. The JDK 21 HTTP intervals
-overlap. HTTP allocation fell 48–49%. These runs do not establish a tenfold production gain.
+Against upstream, in-process request throughput rose 3.70–5.12×. Loopback HTTP GET allocated
+48–49% less per request. Mean HTTP throughput rose 27% on JDK 21 and 15% on JDK 25, but the HTTP
+confidence intervals overlap with both upstream and #3787 on each JDK. The shared host and builds
+on separate CPUs contributed to run-to-run variation. These measurements do not establish a
+tenfold gain in production or a consistent throughput gain from removing the compatibility layer.
 
-Compared with the earlier OpenFeign metadata run, client creation allocated 63–68% less.
-The direct client had a lower mean for JSON GET on both JDKs. The shared host introduces
-substantial uncertainty, especially for JDK 21 JSON GET and JDK 25 JSON POST. Some builds ran
-on separate CPUs during measurement. The benchmarks exclude TLS, packet loss, remote latency
-and failover.
-
-Both direct variants avoid creating and reparsing a URL on every request. Maintaining the JAX-RS
-parser and codecs here adds compatibility work. The new parser handles regex quantifiers and rejects
-ambiguous parameter bindings before the first call. Fixed query values are bound once.
-Only methods with a URI argument also need to decode a path prefix at request time.
-A separate comparison checked 3,001 generated requests with each annotation API alone and both
-together. Tests cover error mapping, response ownership, concurrent calls and incorrectly declared
-content lengths.
+The Java client JAR and required Feign JARs together total about 181 kB on upstream, 195 kB
+on #3787 and 51 kB here. These sizes exclude shared dependencies such as Dialogue and Jackson.
+Both direct clients avoid creating and reparsing a URL for every call. The parser and typed codecs
+are the same in both drafts. A separate comparison matched 3,001 rendered requests to upstream
+with each annotation API alone and both together on both JDKs.
 
 ## Earlier comparison of Feign execution and direct Dialogue
 

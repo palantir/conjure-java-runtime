@@ -31,7 +31,7 @@ import com.palantir.dialogue.RequestBody;
 import com.palantir.dialogue.UrlBuilder;
 import com.palantir.logsafe.Preconditions;
 import com.palantir.logsafe.SafeArg;
-import feign.codec.EncodeException;
+import com.palantir.logsafe.exceptions.SafeUncheckedIoException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -318,10 +318,8 @@ final class JaxRsEndpoint implements Endpoint {
             byte[] bytes;
             try {
                 bytes = encoder.encode(body);
-            } catch (EncodeException e) {
-                throw e;
-            } catch (IOException | RuntimeException e) {
-                throw new EncodeException(e.getMessage(), e);
+            } catch (IOException e) {
+                throw new SafeUncheckedIoException("Failed to encode JAX-RS request", e);
             }
             if (contentType == null || contentType.isEmpty()) {
                 if (bytes.length == 0) {

@@ -31,7 +31,7 @@ import com.palantir.dialogue.Response;
 import com.palantir.logsafe.Preconditions;
 import com.palantir.logsafe.SafeArg;
 import com.palantir.logsafe.exceptions.SafeNullPointerException;
-import feign.codec.DecodeException;
+import com.palantir.logsafe.exceptions.SafeUncheckedIoException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -50,7 +50,6 @@ final class JaxRsResponse {
 
     private final ConjureRuntime runtime;
     private final boolean rawResponse;
-    private final boolean legacyResponse;
     private final BodyReader reader;
 
     JaxRsResponse(
@@ -61,8 +60,7 @@ final class JaxRsResponse {
             BinaryBodyBuffer responseBuffering) {
         this.runtime = runtime;
         rawResponse = type == Response.class;
-        legacyResponse = type == feign.Response.class;
-        reader = rawResponse || legacyResponse || type == void.class
+        reader = rawResponse || type == void.class
                 ? _response -> null
                 : reader(jsonMapper.constructType(type), jsonMapper, cborMapper, responseBuffering);
     }
@@ -72,20 +70,15 @@ final class JaxRsResponse {
             // The caller owns the response for all status codes, including errors.
             return response;
         }
-        if (legacyResponse) {
-            return LegacyFeignResponse.adapt(response);
-        }
         try (response) {
             int code = response.code();
             if (code < 200 || code >= 300) {
                 runtime.bodySerDe().emptyBodyDeserializer().deserialize(response);
                 throw new UnknownRemoteException(code, "<unknown>");
             }
-            try {
-                return reader.read(response);
-            } catch (IOException | RuntimeException e) {
-                throw new DecodeException(e.getMessage(), e);
-            }
+            return reader.read(response);
+        } catch (IOException e) {
+            throw new SafeUncheckedIoException("Failed to decode JAX-RS response", e);
         }
     }
 
