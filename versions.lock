@@ -72,19 +72,19 @@ com.palantir.refreshable:refreshable:2.21.0 (2 constraints: 9d14dfab)
 
 com.palantir.ri:resource-identifier:2.27.0 (3 constraints: 4330c9b2)
 
-com.palantir.safe-logging:logger:3.23.0 (14 constraints: 58d7f2f0)
+com.palantir.safe-logging:logger:3.23.0 (14 constraints: 59d79ef1)
 
 com.palantir.safe-logging:logger-slf4j:3.23.0 (1 constraints: 330e9450)
 
 com.palantir.safe-logging:logger-spi:3.23.0 (2 constraints: 751eaeb0)
 
-com.palantir.safe-logging:preconditions:3.23.0 (21 constraints: 604df266)
+com.palantir.safe-logging:preconditions:3.23.0 (21 constraints: 614dcd67)
 
 com.palantir.safe-logging:safe-logging:3.23.0 (19 constraints: f22dd11f)
 
 com.palantir.safethreadlocalrandom:safe-thread-local-random:0.17.0 (1 constraints: 6a0f1e86)
 
-com.palantir.tokens:auth-tokens:4.15.0 (5 constraints: 3e48b24d)
+com.palantir.tokens:auth-tokens:4.16.0 (5 constraints: 3f48774e)
 
 com.palantir.tracing:tracing:6.44.0 (8 constraints: d57da496)
 
